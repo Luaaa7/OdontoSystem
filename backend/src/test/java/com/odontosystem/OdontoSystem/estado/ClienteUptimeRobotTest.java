@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -85,5 +86,57 @@ class ClienteUptimeRobotTest {
         var cliente = new ClienteUptimeRobot("llave-de-solo-lectura", builder, reloj);
 
         assertThat(cliente.consultar().estado()).isEqualTo("NO_DISPONIBLE");
+    }
+
+    @Test
+    @DisplayName("Códigos de UptimeRobot: 2 arriba, 8/9 caído, 0 pausado y el resto sin datos")
+    void codigos() {
+        assertThat(ClienteUptimeRobot.estado(2)).isEqualTo("ARRIBA");
+        assertThat(ClienteUptimeRobot.estado(8)).isEqualTo("CAIDO");
+        assertThat(ClienteUptimeRobot.estado(9)).isEqualTo("CAIDO");
+        assertThat(ClienteUptimeRobot.estado(0)).isEqualTo("PAUSADO");
+        assertThat(ClienteUptimeRobot.estado(1)).isEqualTo("SIN_DATOS");
+    }
+
+    @Test
+    @DisplayName("Respuesta con error o ilegible → se rechaza")
+    void respuestaInvalida() {
+        assertThatThrownBy(() -> ClienteUptimeRobot.leer("{\"stat\":\"fail\"}")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ClienteUptimeRobot.leer("no es json")).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("Porcentajes vacíos o raros quedan en blanco, sin romper el panel")
+    void porcentajesRaros() {
+        var monitores = ClienteUptimeRobot.leer("""
+                {"stat":"ok","monitors":[{"friendly_name":"X","status":2,"custom_uptime_ratio":"abc--",
+                 "logs":[{"type":1,"datetime":1795738400,"duration":60,"reason":{"code":"404"}}]}]}""");
+        var m = monitores.get(0);
+        assertThat(m.disponibilidad24h()).isNull();
+        assertThat(m.disponibilidad7d()).isNull();
+        assertThat(m.disponibilidad30d()).isNull();
+        assertThat(m.ultimaCaida().motivo()).isEqualTo("404");
+    }
+
+    @Test
+    @DisplayName("Si falla después de haber respondido, se muestran los últimos datos conocidos")
+    void usaUltimosDatos() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://api.uptimerobot.com");
+        MockRestServiceServer servidor = MockRestServiceServer.bindTo(builder).build();
+        servidor.expect(requestTo("https://api.uptimerobot.com/v2/getMonitors"))
+                .andRespond(withSuccess(RESPUESTA, MediaType.APPLICATION_JSON));
+        servidor.expect(requestTo("https://api.uptimerobot.com/v2/getMonitors")).andRespond(withServerError());
+        var reloj = new Instant[] {Instant.parse("2026-11-26T22:00:00Z")};
+        Clock movil = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId z) { return this; }
+            @Override public Instant instant() { return reloj[0]; }
+        };
+        var cliente = new ClienteUptimeRobot("llave-de-solo-lectura", builder, movil);
+
+        assertThat(cliente.consultar().estado()).isEqualTo("OK");
+        reloj[0] = reloj[0].plusSeconds(120); // venció la caché: vuelve a consultar y falla
+        assertThat(cliente.consultar().monitores()).hasSize(2);
+        servidor.verify();
     }
 }

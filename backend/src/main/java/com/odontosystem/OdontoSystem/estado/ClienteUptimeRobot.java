@@ -33,7 +33,7 @@ public class ClienteUptimeRobot {
 
     private static final Logger log = LoggerFactory.getLogger(ClienteUptimeRobot.class);
     private static final ObjectMapper JSON = new ObjectMapper();
-    static final Duration CACHE = Duration.ofSeconds(60);
+    static final Duration VIGENCIA = Duration.ofSeconds(60);
 
     /** Última caída registrada por UptimeRobot. */
     public record Caida(Instant inicio, long duracionSegundos, String motivo) {}
@@ -48,7 +48,7 @@ public class ClienteUptimeRobot {
     private final RestClient api;
     private final String llave;
     private final Clock clock;
-    private Resultado cache;
+    private Resultado ultimaRespuesta;
 
     @Autowired
     public ClienteUptimeRobot(@Value("${app.uptimerobot.api-key:}") String llave,
@@ -78,8 +78,9 @@ public class ClienteUptimeRobot {
             return new Resultado("NO_CONFIGURADO", List.of(), null);
         }
         Instant ahora = clock.instant();
-        if (cache != null && cache.consultadoEn() != null && cache.consultadoEn().plus(CACHE).isAfter(ahora)) {
-            return cache;
+        if (ultimaRespuesta != null && ultimaRespuesta.consultadoEn() != null
+                && ultimaRespuesta.consultadoEn().plus(VIGENCIA).isAfter(ahora)) {
+            return ultimaRespuesta;
         }
         try {
             MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
@@ -95,12 +96,12 @@ public class ClienteUptimeRobot {
                     .body(form)
                     .retrieve()
                     .body(String.class);
-            cache = new Resultado("OK", leer(cuerpo), ahora);
-            return cache;
+            ultimaRespuesta = new Resultado("OK", leer(cuerpo), ahora);
+            return ultimaRespuesta;
         } catch (RuntimeException e) {
             log.warn("No se pudo consultar UptimeRobot: {}", e.getClass().getSimpleName());
             // Si hay datos recientes, se muestran aunque la consulta de ahora haya fallado.
-            return cache != null ? cache : new Resultado("NO_DISPONIBLE", List.of(), ahora);
+            return ultimaRespuesta != null ? ultimaRespuesta : new Resultado("NO_DISPONIBLE", List.of(), ahora);
         }
     }
 

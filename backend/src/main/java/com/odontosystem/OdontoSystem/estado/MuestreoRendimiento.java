@@ -28,7 +28,7 @@ public class MuestreoRendimiento {
 
     static final String METRICA = "http.server.requests";
     /** 11 fotos cada 30 s = ventana de 5 minutos. */
-    static final int FOTOS = 11;
+    static final int MAX_FOTOS = 11;
 
     /** Foto de los contadores en un instante. {@code cubetas}: límite en ms → peticiones acumuladas ≤ ese límite. */
     record Foto(long instanteMs, double peticiones, double errores5xx, double tiempoTotalMs, TreeMap<Double, Double> cubetas) {}
@@ -38,7 +38,7 @@ public class MuestreoRendimiento {
                               long ventanaSegundos) {}
 
     private final MeterRegistry registro;
-    private final Deque<Foto> fotos = new ArrayDeque<>();
+    private final Deque<Foto> historial = new ArrayDeque<>();
 
     public MuestreoRendimiento(MeterRegistry registro) {
         this.registro = registro;
@@ -46,16 +46,16 @@ public class MuestreoRendimiento {
 
     @Scheduled(fixedRate = 30_000, initialDelay = 5_000)
     public synchronized void tomarFoto() {
-        fotos.addLast(foto(System.currentTimeMillis()));
-        while (fotos.size() > FOTOS) {
-            fotos.removeFirst();
+        historial.addLast(foto(System.currentTimeMillis()));
+        while (historial.size() > MAX_FOTOS) {
+            historial.removeFirst();
         }
     }
 
     /** Compara la foto más antigua guardada con los contadores de este momento. */
     public synchronized Rendimiento actual() {
         Foto ahora = foto(System.currentTimeMillis());
-        Foto base = fotos.isEmpty() ? ahora : fotos.peekFirst();
+        Foto base = historial.isEmpty() ? ahora : historial.peekFirst();
         return calcular(base, ahora);
     }
 

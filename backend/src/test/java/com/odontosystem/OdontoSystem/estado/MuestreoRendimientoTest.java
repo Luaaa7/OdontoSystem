@@ -92,4 +92,32 @@ class MuestreoRendimientoTest {
         assertThat(a).isEqualTo(cubetas(100, 6, 500, 9, 1000, 10));
         assertThat(b).isEqualTo(a);
     }
+
+    @Test
+    @DisplayName("Guarda como máximo 11 fotos y compara la más antigua con el momento actual")
+    void fotosYVentana() {
+        SimpleMeterRegistry registro = new SimpleMeterRegistry();
+        Timer citas = Timer.builder(MuestreoRendimiento.METRICA).tag("uri", "/api/citas").tag("status", "200")
+                .register(registro);
+        var muestreo = new MuestreoRendimiento(registro);
+
+        assertThat(muestreo.actual().peticionesPorMinuto()).isZero(); // sin fotos todavía
+        muestreo.tomarFoto();
+        citas.record(Duration.ofMillis(20));
+        citas.record(Duration.ofMillis(40));
+        for (int i = 0; i < MuestreoRendimiento.MAX_FOTOS + 3; i++) {
+            muestreo.tomarFoto();
+        }
+
+        // La foto más antigua guardada ya incluye las 2 peticiones: la ventana no las vuelve a contar.
+        assertThat(muestreo.actual().p95Ms()).isNull();
+    }
+
+    @Test
+    @DisplayName("Más lento que la cubeta más alta: informa ese límite")
+    void masLentoQueTodo() {
+        Double p95 = MuestreoRendimiento.percentil(new TreeMap<>(), cubetas(100, 10, 200, 20), 100, 0.95);
+        assertThat(p95).isEqualTo(200.0);
+        assertThat(MuestreoRendimiento.percentil(new TreeMap<>(), new TreeMap<>(), 10, 0.95)).isNull();
+    }
 }
