@@ -110,3 +110,31 @@ con el valor medido (p95 = 0,70 s); al cambiar el umbral a 2 s llegó «[RESOLVE
    reglas en Alerting → Alert rules, carpeta `OdontoSystem`, grupo `api` (1 min), pending 5 min, no data → Normal:
    - p95: `histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!="/actuator/prometheus"}[5m])))` > 2
    - 5xx: `100 * (sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) or vector(0)) / sum(rate(http_server_requests_seconds_count[5m]))` > 1
+
+## 7. Panel de estado del equipo (/estado)
+
+Una sola pantalla en el portal web que junta lo más importante, para revisar en segundos si todo funciona
+(https://frontend-odonto-system.vercel.app/estado). Se actualiza sola cada 30 s.
+
+| Bloque | Qué muestra | De dónde sale |
+|---|---|---|
+| Estado general | Verde (todo funciona), ámbar (alerta) o rojo (problema): el peor de los bloques | Calculado en el backend |
+| Servicios | API, PostgreSQL (Supabase) y Redis (Upstash), con su tiempo de respuesta | Conexión de prueba a cada uno |
+| Rendimiento | p95, peticiones por minuto, % de errores 5xx y promedio de los últimos 5 min (sin contar `/actuator` ni el panel) | Micrometer, dentro de la API |
+| Disponibilidad | API y web: arriba o caída, % en línea de 24 h / 7 días / 30 días, respuesta promedio y última caída | API de UptimeRobot (llave de solo lectura, guardada 60 s) |
+| Uso del sistema | Citas de hoy, próximas, odontólogos verificados y pacientes | Base de datos |
+| Versión | Commit de GitHub publicado y desde cuándo está en línea | Variables de Railway (`RAILWAY_GIT_*`) |
+
+Mismos umbrales que Grafana: p95 ≥ 1 s alerta y ≥ 2 s crítico; 5xx ≥ 1 % alerta y ≥ 5 % crítico. Redis caído es alerta,
+no caída: la app sigue y la reserva se apoya solo en la base.
+
+**Acceso:** `GET /api/estado` usa la misma cadena de seguridad que `/actuator/prometheus`
+([`MetricasSecurityConfig`](../backend/src/main/java/com/odontosystem/OdontoSystem/config/MetricasSecurityConfig.java)):
+usuario y contraseña del equipo (`METRICAS_USUARIO` / `METRICAS_PASSWORD`). Las cuentas de pacientes y odontólogos
+reciben 401. En el navegador la credencial vive solo en la pestaña (`sessionStorage`) y se borra con «Salir».
+
+**Configuración:** en Railway → Variables, `UPTIMEROBOT_API_KEY` = llave de solo lectura
+(UptimeRobot → Integrations & API → Read-Only API Key). Sin ella, el panel funciona y solo omite la disponibilidad.
+
+Código: paquete [`estado`](../backend/src/main/java/com/odontosystem/OdontoSystem/estado) del backend (con pruebas en
+`src/test/.../estado`) y `src/routes/estado.tsx` del portal web.

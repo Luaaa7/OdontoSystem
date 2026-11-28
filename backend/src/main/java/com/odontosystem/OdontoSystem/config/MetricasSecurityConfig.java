@@ -1,5 +1,7 @@
 package com.odontosystem.OdontoSystem.config;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,31 +16,44 @@ import org.springframework.security.core.userdetails.User;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfigurationSource;
 
 /**
- * Monitoreo (S16): /actuator/prometheus lo lee Grafana Cloud. Expone detalles internos (rutas, tiempos, memoria),
- * así que tiene su propia cadena de seguridad, evaluada antes que la de la API:
+ * Monitoreo (S16): /actuator/prometheus lo lee Grafana Cloud y /api/estado lo lee el panel de estado del portal web.
+ * Los dos exponen detalles internos (rutas, tiempos, memoria, servicios), así que tienen su propia cadena de seguridad,
+ * evaluada antes que la de la API:
  * <ul>
  *   <li>HTTP Basic con un usuario propio (METRICAS_USUARIO / METRICAS_PASSWORD), no con las cuentas de la app:
  *       el AuthenticationManager es solo de esta cadena, sin el proveedor de usuarios de la base.</li>
- *   <li>Si no hay contraseña (o tiene menos de 16 caracteres), el endpoint queda cerrado para todos.</li>
+ *   <li>Si no hay contraseña (o tiene menos de 16 caracteres), los dos endpoints quedan cerrados para todos.</li>
+ *   <li>CORS: el panel /estado se abre desde la web en Vercel, así que esta cadena usa la misma configuración de
+ *       orígenes permitidos que la API ({@link CorsConfig}).</li>
  * </ul>
  */
 @Configuration
 public class MetricasSecurityConfig {
 
     static final String RUTA = "/actuator/prometheus";
+    static final String RUTA_ESTADO = "/api/estado";
     static final int LARGO_MINIMO = 16;
 
     @Bean
     @Order(1)
     public SecurityFilterChain cadenaMetricas(HttpSecurity http,
                                               @Value("${app.metricas.usuario:grafana}") String usuario,
-                                              @Value("${app.metricas.password:}") String password) throws Exception {
+                                              @Value("${app.metricas.password:}") String password,
+                                              @Qualifier("corsConfigurationSource")
+                                              ObjectProvider<CorsConfigurationSource> cors) throws Exception {
         // CSRF queda activo: solo afecta a POST/PUT/DELETE y Grafana solo hace GET (SonarQube S4502).
-        http.securityMatcher(RUTA)
+        http.securityMatcher(RUTA, RUTA_ESTADO)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+        // Por nombre: Spring MVC también registra un CorsConfigurationSource (mvcHandlerMappingIntrospector),
+        // así que pedirlo solo por tipo encontraría dos y la app no arrancaría.
+        CorsConfigurationSource origenes = cors.getIfAvailable();
+        if (origenes != null) {
+            http.cors(c -> c.configurationSource(origenes));
+        }
 
         if (usuario == null || usuario.isBlank() || password == null || password.length() < LARGO_MINIMO) {
             http.httpBasic(AbstractHttpConfigurer::disable)

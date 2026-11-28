@@ -28,6 +28,8 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -78,6 +80,15 @@ class MetricasSecurityConfigTest {
         }
 
         @Test
+        @DisplayName("Panel de estado: sin credenciales → 401 y con las del equipo → 200")
+        void panelDeEstado() throws Exception {
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO)).andExpect(status().isUnauthorized());
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("paciente@prueba.pe", "clave-del-paciente")))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
+        }
+
+        @Test
         @DisplayName("Usuario y contraseña de Grafana → 200")
         void credencialesDeGrafana() throws Exception {
             mvc.perform(get(MetricasSecurityConfig.RUTA).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
@@ -106,6 +117,8 @@ class MetricasSecurityConfigTest {
             mvc.perform(get(MetricasSecurityConfig.RUTA).with(httpBasic("grafana", "cualquier-clave-larga-1")))
                     .andExpect(status().is4xxClientError());
             mvc.perform(get(MetricasSecurityConfig.RUTA)).andExpect(status().is4xxClientError());
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("grafana", "cualquier-clave-larga-1")))
+                    .andExpect(status().is4xxClientError());
         }
 
         @Configuration
@@ -116,11 +129,54 @@ class MetricasSecurityConfigTest {
         }
     }
 
+    /**
+     * Con la configuración de CORS real ({@link CorsConfig}): en la app completa conviven dos CorsConfigurationSource
+     * (el nuestro y el de Spring MVC). La cadena debe tomar el nuestro por nombre y dejar que la web llame al panel.
+     */
+    @Nested
+    @SpringJUnitWebConfig(ConCors.Contexto.class)
+    @TestPropertySource(properties = {"app.metricas.usuario=grafana", "app.metricas.password=" + CLAVE,
+            "app.cors.allowed-origins=https://web.prueba.pe"})
+    class ConCors {
+
+        static final String ORIGEN = "https://web.prueba.pe";
+
+        @Autowired
+        WebApplicationContext contexto;
+
+        @Test
+        @DisplayName("Panel de estado desde la web: el preflight CORS pasa y la respuesta permite el origen")
+        void corsDesdeLaWeb() throws Exception {
+            MockMvc mvc = MockMvcBuilders.webAppContextSetup(contexto).apply(springSecurity()).build();
+            mvc.perform(options(MetricasSecurityConfig.RUTA_ESTADO)
+                            .header("Origin", ORIGEN)
+                            .header("Access-Control-Request-Method", "GET")
+                            .header("Access-Control-Request-Headers", "authorization"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", ORIGEN));
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).header("Origin", ORIGEN).with(httpBasic("grafana", CLAVE)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", ORIGEN));
+        }
+
+        @Configuration
+        @EnableWebMvc
+        @EnableWebSecurity
+        @Import({MetricasSecurityConfig.class, CorsConfig.class, RutaDePrueba.class, CadenaDeLaApp.class})
+        static class Contexto {
+        }
+    }
+
     @RestController
     static class RutaDePrueba {
         @GetMapping(MetricasSecurityConfig.RUTA)
         String metricas() {
             return "# metricas";
+        }
+
+        @GetMapping(MetricasSecurityConfig.RUTA_ESTADO)
+        String estado() {
+            return "{}";
         }
     }
 
