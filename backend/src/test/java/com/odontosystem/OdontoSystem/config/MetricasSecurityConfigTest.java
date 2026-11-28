@@ -78,6 +78,15 @@ class MetricasSecurityConfigTest {
         }
 
         @Test
+        @DisplayName("Panel de estado: sin credenciales → 401 y con las del equipo → 200")
+        void panelDeEstado() throws Exception {
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO)).andExpect(status().isUnauthorized());
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("paciente@prueba.pe", "clave-del-paciente")))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
+        }
+
+        @Test
         @DisplayName("Usuario y contraseña de Grafana → 200")
         void credencialesDeGrafana() throws Exception {
             mvc.perform(get(MetricasSecurityConfig.RUTA).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
@@ -106,6 +115,8 @@ class MetricasSecurityConfigTest {
             mvc.perform(get(MetricasSecurityConfig.RUTA).with(httpBasic("grafana", "cualquier-clave-larga-1")))
                     .andExpect(status().is4xxClientError());
             mvc.perform(get(MetricasSecurityConfig.RUTA)).andExpect(status().is4xxClientError());
+            mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("grafana", "cualquier-clave-larga-1")))
+                    .andExpect(status().is4xxClientError());
         }
 
         @Configuration
@@ -121,6 +132,11 @@ class MetricasSecurityConfigTest {
         @GetMapping(MetricasSecurityConfig.RUTA)
         String metricas() {
             return "# metricas";
+        }
+
+        @GetMapping(MetricasSecurityConfig.RUTA_ESTADO)
+        String estado() {
+            return "{}";
         }
     }
 
