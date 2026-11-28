@@ -1,6 +1,7 @@
 package com.odontosystem.OdontoSystem.config;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,11 +42,14 @@ public class MetricasSecurityConfig {
     public SecurityFilterChain cadenaMetricas(HttpSecurity http,
                                               @Value("${app.metricas.usuario:grafana}") String usuario,
                                               @Value("${app.metricas.password:}") String password,
+                                              @Qualifier("corsConfigurationSource")
                                               ObjectProvider<CorsConfigurationSource> cors) throws Exception {
         // CSRF queda activo: solo afecta a POST/PUT/DELETE y Grafana solo hace GET (SonarQube S4502).
         http.securityMatcher(RUTA, RUTA_ESTADO)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+        // Por nombre: Spring MVC también registra un CorsConfigurationSource (mvcHandlerMappingIntrospector),
+        // así que pedirlo solo por tipo encontraría dos y la app no arrancaría.
         CorsConfigurationSource origenes = cors.getIfAvailable();
         if (origenes != null) {
             http.cors(c -> c.configurationSource(origenes));
