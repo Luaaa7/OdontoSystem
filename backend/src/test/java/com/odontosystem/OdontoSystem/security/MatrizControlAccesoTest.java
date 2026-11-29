@@ -77,6 +77,8 @@ class MatrizControlAccesoTest {
                 fila("GET", "/api/odontologos", OK, OK, OK),
                 fila("GET", "/api/odontologos/00000000-0000-0000-0000-000000000001/disponibilidad", OK, OK, OK),
                 fila("GET", "/api/public/pagos/config", OK, OK, OK),
+                // La web manda su velocidad y errores sin sesión (con límite por IP en el controlador)
+                fila("POST", "/api/public/telemetria", OK, OK, OK),
                 fila("POST", "/api/auth/login", OK, OK, OK),
                 // Solo con sesión, cualquier rol
                 fila("GET", "/api/usuarios/yo", SIN_SESION, OK, OK),

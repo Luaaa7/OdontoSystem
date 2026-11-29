@@ -1,6 +1,7 @@
 package com.odontosystem.OdontoSystem.notificaciones;
 
 import com.odontosystem.OdontoSystem.citas.CitaCambioEstado;
+import com.odontosystem.OdontoSystem.entity.CanalNotificacion;
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
 import com.odontosystem.OdontoSystem.entity.EstadoNotificacion;
@@ -212,6 +213,48 @@ class NotificacionServiceTest {
                 ArgumentCaptor<RegistroNotificacion> registro = ArgumentCaptor.forClass(RegistroNotificacion.class);
                 verify(registros).save(registro.capture());
                 assertThat(registro.getValue().getEstado()).isEqualTo(EstadoNotificacion.FALLIDA);
+                assertThat(registro.getValue().getDetalle()).isEqualTo("sin red");
+        }
+
+        @Test
+        @DisplayName("Si la push llega a algún celular, también queda registrada (canal PUSH) para el panel")
+        void registraLaPush() {
+                Cita c = cita(EstadoCita.CONFIRMADA, AHORA.plusHours(24));
+                pendiente(c, AHORA);
+                when(push.enviarAUsuario(any(), anyString(), anyString(), any())).thenReturn(2);
+
+                assertThat(servicio.enviarPendientes()).isEqualTo(1);
+
+                ArgumentCaptor<RegistroNotificacion> registro = ArgumentCaptor.forClass(RegistroNotificacion.class);
+                verify(registros, times(2)).save(registro.capture());
+                assertThat(registro.getAllValues()).extracting(RegistroNotificacion::getCanal)
+                                .containsExactly(CanalNotificacion.EMAIL, CanalNotificacion.PUSH);
+                assertThat(registro.getAllValues().get(1).getEstado()).isEqualTo(EstadoNotificacion.ENVIADA);
+        }
+
+        @Test
+        @DisplayName("Si la push falla, el correo igual se registra y no se cuenta ninguna push")
+        void pushFalla() {
+                Cita c = cita(EstadoCita.CONFIRMADA, AHORA.plusHours(24));
+                pendiente(c, AHORA);
+                when(push.enviarAUsuario(any(), anyString(), anyString(), any()))
+                                .thenThrow(new IllegalStateException("FCM caído"));
+
+                assertThat(servicio.enviarPendientes()).isEqualTo(1);
+
+                verify(registros, times(1)).save(any());
+        }
+
+        @Test
+        @DisplayName("El motivo de la falla va sin correos ni números largos y como máximo 200 caracteres")
+        void detalleDeFalla() {
+                assertThat(NotificacionService.detalleDeFalla(
+                                new IllegalStateException("550 buzón <lucia@correo.pe> lleno, ticket 123456789")))
+                                .isEqualTo("550 buzón <[correo]> lleno, ticket [número]");
+                assertThat(NotificacionService.detalleDeFalla(new IllegalStateException()))
+                                .isEqualTo("IllegalStateException");
+                assertThat(NotificacionService.detalleDeFalla(new IllegalStateException("x".repeat(400))))
+                                .hasSize(200).endsWith("…");
         }
 
         @Test

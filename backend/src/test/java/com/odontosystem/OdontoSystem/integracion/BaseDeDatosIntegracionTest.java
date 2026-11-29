@@ -137,6 +137,9 @@ class BaseDeDatosIntegracionTest {
     @Autowired private EstadoCopService estadoCop;
     @Autowired private EstadoChatbotService estadoChatbot;
     @Autowired private GestionPanelService gestion;
+    @Autowired private com.odontosystem.OdontoSystem.estado.TelemetriaWebService telemetria;
+    @Autowired private com.odontosystem.OdontoSystem.estado.EstadoWebService estadoWeb;
+    @Autowired private com.odontosystem.OdontoSystem.estado.EstadoNotificacionesService estadoNotificaciones;
 
     // ------------------------------------------------------------------ datos de prueba
 
@@ -184,13 +187,13 @@ class BaseDeDatosIntegracionTest {
     // ------------------------------------------------------------------ pruebas
 
     @Test
-    @DisplayName("Las 13 migraciones se aplican desde cero y Hibernate valida todas las entidades contra el esquema")
+    @DisplayName("Las 14 migraciones se aplican desde cero y Hibernate valida todas las entidades contra el esquema")
     void migraciones() {
         Integer ultima = jdbc.queryForObject(
                 "SELECT max(version::int) FROM flyway_schema_history WHERE type = 'SQL' AND success", Integer.class);
         Integer fallidas = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class);
-        assertThat(ultima).isEqualTo(13);
+        assertThat(ultima).isEqualTo(14);
         assertThat(fallidas).isZero();
         // Si alguna entidad no coincidiera con la tabla (ddl-auto=validate), el contexto ni siquiera arrancaría.
     }
@@ -427,5 +430,52 @@ class BaseDeDatosIntegracionTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM chatbot_revisados", Integer.class)).isEqualTo(1);
         gestion.marcarRevisado(new GestionPanelService.Revision("¿aceptan yape?", false));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM chatbot_revisados", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("Panel de estado: telemetría de la web y notificaciones contra la base real")
+    void panelCanales() {
+        String chrome = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+        telemetria.registrar("{\"tipo\":\"vitals\",\"ruta\":\"/paciente/catalogo\",\"lcp_ms\":1800,\"inp_ms\":90,"
+                + "\"cls\":0.02}", chrome);
+        telemetria.registrar("{\"tipo\":\"vitals\",\"ruta\":\"/paciente/catalogo\",\"lcp_ms\":2200}", chrome);
+        telemetria.registrar("{\"tipo\":\"error\",\"ruta\":\"/\",\"mensaje\":\"TypeError: x\"}", chrome);
+        telemetria.registrar("{\"tipo\":\"error\",\"ruta\":\"/paciente/agendar/5\",\"mensaje\":\"TypeError: x\"}", chrome);
+
+        var web = estadoWeb.obtener();
+        assertThat(web.vitals()).isNotNull();
+        assertThat(web.vitals().muestras()).isGreaterThanOrEqualTo(2);
+        assertThat(web.paginas()).extracting(com.odontosystem.OdontoSystem.estado.EstadoWebService.Pagina::ruta)
+                .contains("/paciente/catalogo");
+        var error = web.errores().stream().filter(e -> e.mensaje().equals("TypeError: x")).findFirst().orElseThrow();
+        assertThat(error.veces()).isEqualTo(2);
+        assertThat(error.navegador()).isEqualTo("Chrome");
+
+        // La base rechaza una medición sin ningún valor aunque alguien salte el servicio
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO web_vitals (ruta, navegador) VALUES ('/', 'Chrome')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        // Un correo que falló y otro igual que salió después: el fallo cuenta como reenviado
+        UUID paciente = usuario("PACIENTE");
+        jdbc.update("INSERT INTO registro_notificaciones (usuario_id, tipo, canal, estado, detalle, creado_en) "
+                + "VALUES (?, 'RECORDATORIO_CITA', 'EMAIL', 'FALLIDA', 'SMTP 421', now() - interval '3 hours')", paciente);
+        jdbc.update("INSERT INTO registro_notificaciones (usuario_id, tipo, canal, estado, enviado_en, creado_en) "
+                + "VALUES (?, 'RECORDATORIO_CITA', 'EMAIL', 'ENVIADA', now(), now() - interval '1 hour')", paciente);
+        jdbc.update("INSERT INTO registro_notificaciones (usuario_id, tipo, canal, estado, enviado_en) "
+                + "VALUES (?, 'RECORDATORIO_CITA', 'PUSH', 'ENVIADA', now())", paciente);
+
+        var n = estadoNotificaciones.obtener();
+        assertThat(n.porDia()).hasSize(7);
+        assertThat(n.correos()).isGreaterThanOrEqualTo(1);
+        assertThat(n.push()).isGreaterThanOrEqualTo(1);
+        assertThat(n.fallidos()).isGreaterThanOrEqualTo(1);
+        assertThat(n.fallos()).anySatisfy(f -> {
+            assertThat(f.que()).isEqualTo("Correo «Recordatorio de cita» a un paciente");
+            assertThat(f.detalle()).isEqualTo("SMTP 421");
+            assertThat(f.reenviado()).isTrue();
+        });
+
+        telemetria.limpiar();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM web_vitals", Integer.class)).isGreaterThanOrEqualTo(2);
     }
 }
