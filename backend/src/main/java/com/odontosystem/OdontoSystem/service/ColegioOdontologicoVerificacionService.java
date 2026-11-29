@@ -14,6 +14,7 @@ public class ColegioOdontologicoVerificacionService {
     private static final String URL_BUSCADOR = "https://siga.ccdp.org.pe/consultas_web/consulta_colegiado.asp";
 
     public ResultadoVerificacionCop verificar(String numeroColegiatura) {
+        long inicio = System.nanoTime();
         try {
             Document doc = Jsoup.connect(URL_BUSCADOR)
                     .data("TxtBusqueda", numeroColegiatura)
@@ -21,17 +22,29 @@ public class ColegioOdontologicoVerificacionService {
                     .userAgent("Mozilla/5.0 (compatible; OdontoSystemVerificador/1.0)")
                     .post();
 
-            return leerResultado(doc, numeroColegiatura);
+            return leerResultado(doc, numeroColegiatura).conDuracion(milisDesde(inicio));
 
         } catch (IOException e) {
-            return new ResultadoVerificacionCop(EstadoVerificacionCop.ERROR_VERIFICACION, null, null);
+            return new ResultadoVerificacionCop(EstadoVerificacionCop.ERROR_VERIFICACION, null, null, milisDesde(inicio));
         }
+    }
+
+    private static long milisDesde(long inicioNanos) {
+        return (System.nanoTime() - inicioNanos) / 1_000_000;
     }
 
     /**
      * Lee la tabla de resultados del buscador del COP (separado de la conexión para poder probarlo sin internet).
      */
     static ResultadoVerificacionCop leerResultado(Document doc, String numeroColegiatura) {
+        if (doc.select("table.lista").isEmpty()) {
+            // Sin tabla puede ser "no hay resultados" o que el COP cambió su página. Si no dice que no encontró nada,
+            // se trata como cambio de página: el perfil queda pendiente y se reintenta, en vez de rechazar a un
+            // odontólogo válido por un problema del scraper.
+            String texto = doc.text().toLowerCase(java.util.Locale.ROOT);
+            return new ResultadoVerificacionCop(texto.contains("no se encontr") || texto.contains("no existe")
+                    ? EstadoVerificacionCop.NO_ENCONTRADO : EstadoVerificacionCop.PAGINA_CAMBIO, null, null);
+        }
         Elements filas = doc.select("table.lista tr");
 
         for (Element fila : filas) {
@@ -72,8 +85,21 @@ public class ColegioOdontologicoVerificacionService {
     public enum EstadoVerificacionCop {
         VERIFICADO_IDENTIDAD,
         NO_ENCONTRADO,
-        ERROR_VERIFICACION
+        ERROR_VERIFICACION,
+        /** La página respondió pero ya no tiene la tabla de resultados: el COP cambió su buscador. */
+        PAGINA_CAMBIO
     }
 
-    public record ResultadoVerificacionCop(EstadoVerificacionCop estado, String nombreEncontrado, String region) {}
-}
+    /** {@code duracionMs}: cuánto tardó la consulta (null si no se midió). */
+    public record ResultadoVerificacionCop(EstadoVerificacionCop estado, String nombreEncontrado, String region,
+                                           Long duracionMs) {
+
+        public ResultadoVerificacionCop(EstadoVerificacionCop estado, String nombreEncontrado, String region) {
+            this(estado, nombreEncontrado, region, null);
+        }
+
+        ResultadoVerificacionCop conDuracion(long ms) {
+            return new ResultadoVerificacionCop(estado, nombreEncontrado, region, ms);
+        }
+    }
+}

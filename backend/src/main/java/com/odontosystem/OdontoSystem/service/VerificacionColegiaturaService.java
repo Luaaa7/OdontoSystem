@@ -43,6 +43,9 @@ public class VerificacionColegiaturaService {
     static final Duration ESPERA_MANUAL = Duration.ofMinutes(10);
     /** Aparece en el detalle de la bitácora cuando RENIEC dio una respuesta definitiva (no se vuelve a gastar consulta). */
     static final String MARCA_RENIEC = "RENIEC (Factiliza):";
+    /** El panel de estado busca este texto para avisar que el scraper dejó de entender la página del COP. */
+    public static final String DETALLE_PAGINA_CAMBIO =
+            "La página del COP cambió: no se encontró la tabla de resultados.";
 
     public record EstadoVerificacionResponse(EstadoVerificacionOdontologo estado, String nota, long intentosFallidos,
                                              OffsetDateTime ultimoIntento) {}
@@ -114,7 +117,9 @@ public class VerificacionColegiaturaService {
                         ? "No se pudo consultar el COP después de varios intentos. Pulsa \"Reintentar verificación\" más tarde."
                         : "No se pudo verificar automáticamente en este momento; se reintentará.");
                 resultadoParaLog = ResultadoVerificacionCop.ERROR;
-                detalle = "Error de red/parsing al consultar el buscador nacional del COP.";
+                detalle = resultado.estado() == ColegioOdontologicoVerificacionService.EstadoVerificacionCop.PAGINA_CAMBIO
+                        ? DETALLE_PAGINA_CAMBIO
+                        : "Error de red/parsing al consultar el buscador nacional del COP.";
             }
         }
 
@@ -125,6 +130,7 @@ public class VerificacionColegiaturaService {
                 .resultado(resultadoParaLog)
                 .detalle(detalle)
                 .ejecutadoEn(ahora)
+                .duracionMs(resultado.duracionMs() == null ? null : (int) Math.min(Integer.MAX_VALUE, resultado.duracionMs()))
                 .build());
         return guardado;
     }

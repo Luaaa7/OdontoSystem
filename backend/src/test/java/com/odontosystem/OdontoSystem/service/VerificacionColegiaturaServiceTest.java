@@ -129,4 +129,19 @@ class VerificacionColegiaturaServiceTest {
         assertThatThrownBy(() -> servicio.reintentarAhora(perfil.getUsuarioId()))
                 .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(409));
     }
+
+    @Test
+    @DisplayName("Si el COP cambió su página → PENDIENTE (no se rechaza) y la bitácora lo dice, con lo que tardó")
+    void paginaCambio() {
+        when(colegio.verificar("12345")).thenReturn(new ColegioOdontologicoVerificacionService.ResultadoVerificacionCop(
+                EstadoVerificacionCop.PAGINA_CAMBIO, null, null, 1840L));
+        servicio.verificarYGuardar(perfil);
+
+        assertThat(perfil.getEstadoVerificacion()).isEqualTo(EstadoVerificacionOdontologo.PENDIENTE);
+        ArgumentCaptor<VerificacionCop> log = ArgumentCaptor.forClass(VerificacionCop.class);
+        verify(verificaciones).save(log.capture());
+        assertThat(log.getValue().getResultado()).isEqualTo(ResultadoVerificacionCop.ERROR);
+        assertThat(log.getValue().getDetalle()).isEqualTo(VerificacionColegiaturaService.DETALLE_PAGINA_CAMBIO);
+        assertThat(log.getValue().getDuracionMs()).isEqualTo(1840);
+    }
 }

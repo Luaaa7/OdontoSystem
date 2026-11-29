@@ -42,6 +42,10 @@ public class VerificacionCop {
     @Column(name = "ejecutado_en", nullable = false)
     private OffsetDateTime ejecutadoEn;
 
+    /** Cuánto tardó la consulta al buscador del COP (V12). */
+    @Column(name = "duracion_ms")
+    private Integer duracionMs;
+
     @PrePersist
     protected void alPersistir() {
         if (ejecutadoEn == null) ejecutadoEn = OffsetDateTime.now();

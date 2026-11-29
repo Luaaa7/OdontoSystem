@@ -221,4 +221,134 @@ class EstadoSistemaServiceTest {
         assertThat(respuesta.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(respuesta.getBody()).isNotNull();
     }
+
+    // --- Historial y uso por canal (panel con gráficas) ------------------------------------------
+
+    /** Una fila como las que devuelve JdbcTemplate.queryForList. */
+    static Map<String, Object> fila(Object... clavesYValores) {
+        Map<String, Object> m = new java.util.HashMap<>();
+        for (int i = 0; i < clavesYValores.length; i += 2) {
+            m.put((String) clavesYValores[i], clavesYValores[i + 1]);
+        }
+        return m;
+    }
+
+    @Test
+    @DisplayName("El rendimiento incluye el historial cada 30 s para la gráfica, redondeado")
+    void historialDeRendimiento() {
+        MuestreoRendimiento muestreo = mock(MuestreoRendimiento.class);
+        when(muestreo.actual()).thenReturn(new MuestreoRendimiento.Rendimiento(30, 700.0, 0, 200, 300));
+        when(muestreo.puntos()).thenReturn(List.of(
+                new MuestreoRendimiento.Punto(1_000, 640.04, 36.06),
+                new MuestreoRendimiento.Punto(31_000, null, 0)));
+        var r = new EstadoSistemaService(null, null, null, muestreo, null, reloj, Map.of()).rendimiento();
+
+        assertThat(r.historial()).hasSize(2);
+        assertThat(r.historial().get(0).en()).isEqualTo(Instant.ofEpochMilli(1_000));
+        assertThat(r.historial().get(0).p95Ms()).isEqualTo(640.0);
+        assertThat(r.historial().get(0).peticionesPorMinuto()).isEqualTo(36.1);
+        assertThat(r.historial().get(1).p95Ms()).isNull();
+    }
+
+    @Test
+    @DisplayName("Uso por canal: 7 días con ceros donde no hubo ingresos y totales por canal")
+    void canales() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(EstadoSistemaService.SQL_CANALES)).thenReturn(List.of(
+                fila("dia", "2026-11-28", "canal", "APP", "total", 3L),
+                fila("dia", "2026-11-28", "canal", "COMPUTADORA", "total", 5L),
+                fila("dia", "2026-11-24", "canal", "CELULAR", "total", 2L),
+                fila("dia", "2026-10-01", "canal", "APP", "total", 9L)));
+        when(jdbc.queryForList(EstadoSistemaService.SQL_DISPOSITIVOS))
+                .thenReturn(List.of(fila("total", 5L, "activos", 3L)));
+
+        var c = new EstadoSistemaService(null, jdbc, null, null, null, reloj, Map.of()).canales();
+
+        assertThat(c.ventanaDias()).isEqualTo(7);
+        assertThat(c.porDia()).hasSize(7);
+        assertThat(c.porDia().get(0).fecha()).startsWith("2026-11-22T12:00");
+        assertThat(c.porDia().get(6).fecha()).isEqualTo("2026-11-28T12:00-05:00");
+        assertThat(c.porDia().get(6).appAndroid()).isEqualTo(3);
+        assertThat(c.porDia().get(6).webComputadora()).isEqualTo(5);
+        assertThat(c.porDia().get(2).webCelular()).isEqualTo(2);
+        // Una fila fuera de la semana no se suma
+        assertThat(c.appAndroid()).isEqualTo(3);
+        assertThat(c.webComputadora()).isEqualTo(5);
+        assertThat(c.webCelular()).isEqualTo(2);
+        assertThat(c.dispositivosApp()).isEqualTo(5);
+        assertThat(c.dispositivosActivos()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("Uso por canal: sin base de datos no se envía; sin datos de celulares, quedan vacíos")
+    void canalesSinDatos() {
+        JdbcTemplate caida = mock(JdbcTemplate.class);
+        when(caida.queryForList(anyString())).thenThrow(new IllegalStateException("sin conexión"));
+        assertThat(new EstadoSistemaService(null, caida, null, null, null, reloj, Map.of()).canales()).isNull();
+
+        JdbcTemplate vacia = mock(JdbcTemplate.class);
+        var c = new EstadoSistemaService(null, vacia, null, null, null, reloj, Map.of()).canales();
+        assertThat(c.appAndroid()).isZero();
+        assertThat(c.dispositivosApp()).isNull();
+        assertThat(c.dispositivosActivos()).isNull();
+    }
+
+    @Test
+    @DisplayName("El estado completo incluye el bloque de canales")
+    void obtenerConCanales() throws SQLException {
+        assertThat(completo(List.of()).obtener().canales()).isNotNull();
+    }
+
+    // --- Umbrales guardados y notas del equipo ----------------------------------------------------
+
+    @Test
+    @DisplayName("Usa los umbrales guardados en el panel: con alerta desde 600 ms, 741 ms ya es ALERTA")
+    void umbralesGuardados() {
+        MuestreoRendimiento muestreo = mock(MuestreoRendimiento.class);
+        when(muestreo.actual()).thenReturn(new MuestreoRendimiento.Rendimiento(30, 741.0, 0, 200, 300));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(GestionPanelService.SQL_UMBRALES))
+                .thenReturn(List.of(fila("clave", "p95_alerta_ms", "valor", 600)));
+
+        var r = new EstadoSistemaService(null, jdbc, null, muestreo, null, reloj, Map.of()).rendimiento();
+
+        assertThat(r.nivel()).isEqualTo(Nivel.ALERTA);
+    }
+
+    @Test
+    @DisplayName("Agrega a cada caída la nota que dejó el equipo")
+    void notasEnCaidas() {
+        var caida = new ClienteUptimeRobot.Caida(Instant.parse("2026-11-26T21:37:00Z"), 540, "Service Unavailable");
+        var otra = new ClienteUptimeRobot.Caida(Instant.parse("2026-11-20T10:00:00Z"), 60, "Timeout");
+        var monitor = new ClienteUptimeRobot.Monitor("OdontoSystem Web", "ARRIBA", 100.0, 99.0, 99.0, 200, caida,
+                List.of(caida, otra), List.of());
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(EstadoSistemaService.SQL_NOTAS)).thenReturn(List.of(
+                fila("monitor", "OdontoSystem Web", "inicio", java.sql.Timestamp.from(caida.inicio()), "texto", "Vercel"),
+                fila("monitor", "OdontoSystem Web", "inicio", null, "texto", "sin fecha")));
+        var servicio = new EstadoSistemaService(null, jdbc, null, null, null, reloj, Map.of());
+
+        var r = servicio.conNotas(new ClienteUptimeRobot.Resultado("OK", List.of(monitor), reloj.instant()));
+
+        var m = r.monitores().get(0);
+        assertThat(m.ultimaCaida().nota()).isEqualTo("Vercel");
+        assertThat(m.caidas()).extracting(ClienteUptimeRobot.Caida::nota).containsExactly("Vercel", null);
+        assertThat(r.consultadoEn()).isEqualTo(reloj.instant());
+    }
+
+    @Test
+    @DisplayName("Sin monitores, sin notas o sin base: la disponibilidad queda igual")
+    void notasSinDatos() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        var servicio = new EstadoSistemaService(null, jdbc, null, null, null, reloj, Map.of());
+        var vacio = new ClienteUptimeRobot.Resultado("NO_CONFIGURADO", List.of(), null);
+        assertThat(servicio.conNotas(vacio)).isSameAs(vacio);
+
+        var monitor = new ClienteUptimeRobot.Monitor("API", "ARRIBA", 100.0, 100.0, 100.0, 200, null);
+        var conMonitor = new ClienteUptimeRobot.Resultado("OK", List.of(monitor), reloj.instant());
+        assertThat(servicio.conNotas(conMonitor)).isSameAs(conMonitor);
+
+        when(jdbc.queryForList(EstadoSistemaService.SQL_NOTAS)).thenThrow(new IllegalStateException("caída"));
+        assertThat(servicio.conNotas(conMonitor)).isSameAs(conMonitor);
+    }
 }

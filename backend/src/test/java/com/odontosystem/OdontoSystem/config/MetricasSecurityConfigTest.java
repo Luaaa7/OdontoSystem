@@ -21,6 +21,7 @@ import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -29,6 +30,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,6 +46,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MetricasSecurityConfigTest {
 
     static final String CLAVE = "clave-de-prueba-larga-123";
+    static final String SECCION = "/api/estado/cop";
+    static final String ACCION = "/api/estado/cop/123/reintentar";
 
     @Nested
     @SpringJUnitWebConfig(ConCredenciales.Contexto.class)
@@ -86,6 +90,17 @@ class MetricasSecurityConfigTest {
             mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("paciente@prueba.pe", "clave-del-paciente")))
                     .andExpect(status().isUnauthorized());
             mvc.perform(get(MetricasSecurityConfig.RUTA_ESTADO).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Secciones del panel (/api/estado/**): misma protección y sus acciones POST no piden token CSRF")
+        void seccionesDelPanel() throws Exception {
+            mvc.perform(get(SECCION)).andExpect(status().isUnauthorized());
+            mvc.perform(get(SECCION).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
+            mvc.perform(post(ACCION)).andExpect(status().isUnauthorized());
+            mvc.perform(post(ACCION).with(httpBasic("paciente@prueba.pe", "clave-del-paciente")))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(post(ACCION).with(httpBasic("grafana", CLAVE))).andExpect(status().isOk());
         }
 
         @Test
@@ -177,6 +192,16 @@ class MetricasSecurityConfigTest {
         @GetMapping(MetricasSecurityConfig.RUTA_ESTADO)
         String estado() {
             return "{}";
+        }
+
+        @GetMapping(SECCION)
+        String seccion() {
+            return "{}";
+        }
+
+        @PostMapping(ACCION)
+        String accion() {
+            return "";
         }
     }
 
