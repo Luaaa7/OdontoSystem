@@ -2,6 +2,10 @@ package com.odontosystem.OdontoSystem.integracion;
 
 import com.odontosystem.OdontoSystem.entity.CanalNotificacion;
 import com.odontosystem.OdontoSystem.entity.OtpVerificacion;
+import com.odontosystem.OdontoSystem.estado.EstadoChatbotService;
+import com.odontosystem.OdontoSystem.estado.EstadoCopService;
+import com.odontosystem.OdontoSystem.estado.EstadoSistemaService;
+import com.odontosystem.OdontoSystem.estado.GestionPanelService;
 import com.odontosystem.OdontoSystem.repository.OtpVerificacionRepository;
 import com.odontosystem.OdontoSystem.usuarios.EliminacionCuentaService;
 import com.odontosystem.OdontoSystem.usuarios.VerificacionCorreoService;
@@ -129,6 +133,10 @@ class BaseDeDatosIntegracionTest {
     @Autowired private EliminacionCuentaService eliminacionCuenta;
     @Autowired private UsuarioRepository usuarios;
     @Autowired private WebApplicationContext contextoWeb;
+    @Autowired private EstadoSistemaService estadoSistema;
+    @Autowired private EstadoCopService estadoCop;
+    @Autowired private EstadoChatbotService estadoChatbot;
+    @Autowired private GestionPanelService gestion;
 
     // ------------------------------------------------------------------ datos de prueba
 
@@ -176,13 +184,13 @@ class BaseDeDatosIntegracionTest {
     // ------------------------------------------------------------------ pruebas
 
     @Test
-    @DisplayName("Las 11 migraciones se aplican desde cero y Hibernate valida todas las entidades contra el esquema")
+    @DisplayName("Las 13 migraciones se aplican desde cero y Hibernate valida todas las entidades contra el esquema")
     void migraciones() {
         Integer ultima = jdbc.queryForObject(
                 "SELECT max(version::int) FROM flyway_schema_history WHERE type = 'SQL' AND success", Integer.class);
         Integer fallidas = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class);
-        assertThat(ultima).isEqualTo(11);
+        assertThat(ultima).isEqualTo(13);
         assertThat(fallidas).isZero();
         // Si alguna entidad no coincidiera con la tabla (ddl-auto=validate), el contexto ni siquiera arrancaría.
     }
@@ -356,5 +364,68 @@ class BaseDeDatosIntegracionTest {
                         .content("{\"rol\":\"PACIENTE\",\"password\":\"123\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").value(containsString("password")));
+    }
+
+    // ------------------------------------------------------------------ panel de estado (V12-V13)
+
+    @Test
+    @DisplayName("Panel de estado: las consultas de canales, COP y chatbot corren en PostgreSQL")
+    void panelConsultas() {
+        var estado = estadoSistema.obtener();
+        // canales es null si su SQL fallara (el servicio no rompe el panel), así que esto prueba la consulta
+        assertThat(estado.canales()).isNotNull();
+        assertThat(estado.canales().porDia()).hasSize(7);
+        assertThat(estadoCop.obtener().porDia()).hasSize(7);
+        assertThat(estadoChatbot.obtener().porDia()).hasSize(7);
+    }
+
+    @Test
+    @DisplayName("Panel de estado: CRUD de avisos, notas, umbrales y revisados contra la base real")
+    void panelGestion() {
+        var datos = new GestionPanelService.AvisoDatos("Mantenimiento", "Sin reservas de 2 a 3", "MANTENIMIENTO",
+                true, false, "2020-01-01T00:00", "2099-01-01T00:00");
+        var aviso = gestion.crear(datos);
+        assertThat(gestion.avisos()).extracting(GestionPanelService.Aviso::id).contains(aviso.id());
+        assertThat(gestion.activos(GestionPanelService.Canal.WEB))
+                .extracting(GestionPanelService.AvisoPublico::id).contains(aviso.id());
+        assertThat(gestion.activos(GestionPanelService.Canal.APP))
+                .extracting(GestionPanelService.AvisoPublico::id).doesNotContain(aviso.id());
+
+        gestion.editar(aviso.id(), new GestionPanelService.AvisoDatos("Mantenimiento", "Ahora también en la app",
+                "MANTENIMIENTO", true, true, "2020-01-01T00:00", "2099-01-01T00:00"));
+        assertThat(gestion.activos(GestionPanelService.Canal.APP))
+                .extracting(GestionPanelService.AvisoPublico::id).contains(aviso.id());
+        gestion.borrar(aviso.id());
+        assertThat(gestion.avisos()).extracting(GestionPanelService.Aviso::id).doesNotContain(aviso.id());
+
+        // La base también rechaza un tipo inválido o fechas al revés, aunque alguien salte el servicio
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO avisos_sistema (titulo, mensaje, tipo, desde, hasta) "
+                + "VALUES ('t', 'm', 'OTRO', now(), now() + interval '1 hour')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO avisos_sistema (titulo, mensaje, tipo, desde, hasta) "
+                + "VALUES ('t', 'm', 'URGENTE', now(), now() - interval '1 hour')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        // Nota: guardar dos veces la reemplaza; borrar la quita
+        gestion.guardarNota(new GestionPanelService.Nota("API", "2026-11-26T21:37:00Z", "primera"));
+        gestion.guardarNota(new GestionPanelService.Nota("API", "2026-11-26T21:37:00Z", "Vercel reinició"));
+        assertThat(jdbc.queryForObject("SELECT texto FROM notas_caida WHERE monitor = 'API'", String.class))
+                .isEqualTo("Vercel reinició");
+        gestion.borrarNota("API", "2026-11-26T21:37:00Z");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notas_caida", Integer.class)).isZero();
+
+        // Umbrales: arrancan con los valores por defecto (V13) y se pueden cambiar
+        assertThat(gestion.umbrales()).isEqualTo(GestionPanelService.UMBRALES_POR_DEFECTO);
+        var nuevos = new GestionPanelService.Umbrales(1200, 2500, 2, 6);
+        gestion.guardarUmbrales(nuevos);
+        assertThat(gestion.umbrales()).isEqualTo(nuevos);
+        gestion.guardarUmbrales(GestionPanelService.UMBRALES_POR_DEFECTO);
+
+        // Revisados del chatbot: marcar dos veces no duplica; desmarcar lo quita
+        gestion.marcarRevisado(new GestionPanelService.Revision("¿aceptan yape?", true));
+        gestion.marcarRevisado(new GestionPanelService.Revision("¿aceptan yape?", true));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM chatbot_revisados", Integer.class)).isEqualTo(1);
+        gestion.marcarRevisado(new GestionPanelService.Revision("¿aceptan yape?", false));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM chatbot_revisados", Integer.class)).isZero();
     }
 }
