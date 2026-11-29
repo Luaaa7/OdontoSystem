@@ -19,7 +19,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 /**
- * Monitoreo (S16): /actuator/prometheus lo lee Grafana Cloud y /api/estado lo lee el panel de estado del portal web.
+ * Monitoreo (S16): /actuator/prometheus lo lee Grafana Cloud y /api/estado (y sus secciones /api/estado/**) lo lee el
+ * panel de estado del portal web.
  * Los dos exponen detalles internos (rutas, tiempos, memoria, servicios), así que tienen su propia cadena de seguridad,
  * evaluada antes que la de la API:
  * <ul>
@@ -35,6 +36,8 @@ public class MetricasSecurityConfig {
 
     static final String RUTA = "/actuator/prometheus";
     static final String RUTA_ESTADO = "/api/estado";
+    /** Secciones del panel (/api/estado/cop, /api/estado/chatbot, ...). */
+    static final String RUTAS_ESTADO = "/api/estado/**";
     static final int LARGO_MINIMO = 16;
 
     @Bean
@@ -44,8 +47,11 @@ public class MetricasSecurityConfig {
                                               @Value("${app.metricas.password:}") String password,
                                               @Qualifier("corsConfigurationSource")
                                               ObjectProvider<CorsConfigurationSource> cors) throws Exception {
-        // CSRF queda activo: solo afecta a POST/PUT/DELETE y Grafana solo hace GET (SonarQube S4502).
-        http.securityMatcher(RUTA, RUTA_ESTADO)
+        // CSRF queda activo para /actuator/prometheus (Grafana solo hace GET). Las acciones del panel
+        // (/api/estado/**) usan HTTP Basic sin sesión ni cookies: el navegador nunca envía esa credencial por su
+        // cuenta desde otro sitio, que es el ataque que CSRF evita, y CORS solo deja llamar desde la web (S4502).
+        http.securityMatcher(RUTA, RUTA_ESTADO, RUTAS_ESTADO)
+                .csrf(c -> c.ignoringRequestMatchers(RUTAS_ESTADO))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         // Por nombre: Spring MVC también registra un CorsConfigurationSource (mvcHandlerMappingIntrospector),

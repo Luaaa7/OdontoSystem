@@ -7,7 +7,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +39,9 @@ public class MuestreoRendimiento {
     public record Rendimiento(double peticionesPorMinuto, Double p95Ms, double porcentajeErrores, double promedioMs,
                               long ventanaSegundos) {}
 
+    /** Un punto de la gráfica: lo que pasó entre una foto y la siguiente (30 s). */
+    public record Punto(long instanteMs, Double p95Ms, double peticionesPorMinuto) {}
+
     private final MeterRegistry registro;
     private final Deque<Foto> historial = new ArrayDeque<>();
 
@@ -57,6 +62,23 @@ public class MuestreoRendimiento {
         Foto ahora = foto(System.currentTimeMillis());
         Foto base = historial.isEmpty() ? ahora : historial.peekFirst();
         return calcular(base, ahora);
+    }
+
+    /**
+     * Historial para la gráfica del panel: un punto por cada par de fotos seguidas (cada 30 s), del más antiguo al más
+     * reciente. Con 11 fotos salen 10 puntos, que cubren los mismos 5 minutos que {@link #actual()}.
+     */
+    public synchronized List<Punto> puntos() {
+        List<Punto> puntos = new ArrayList<>();
+        Foto anterior = null;
+        for (Foto f : historial) {
+            if (anterior != null) {
+                Rendimiento r = calcular(anterior, f);
+                puntos.add(new Punto(f.instanteMs(), r.p95Ms(), r.peticionesPorMinuto()));
+            }
+            anterior = f;
+        }
+        return puntos;
     }
 
     Foto foto(long instanteMs) {

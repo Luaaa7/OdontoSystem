@@ -120,4 +120,28 @@ class MuestreoRendimientoTest {
         assertThat(p95).isEqualTo(200.0);
         assertThat(MuestreoRendimiento.percentil(new TreeMap<>(), new TreeMap<>(), 10, 0.95)).isNull();
     }
+
+    @Test
+    @DisplayName("El historial tiene un punto por cada par de fotos seguidas, del más antiguo al más reciente")
+    void puntosDelHistorial() {
+        SimpleMeterRegistry registro = new SimpleMeterRegistry();
+        Timer citas = Timer.builder(MuestreoRendimiento.METRICA).tag("uri", "/api/citas").tag("status", "200")
+                .register(registro);
+        var muestreo = new MuestreoRendimiento(registro);
+
+        assertThat(muestreo.puntos()).isEmpty(); // sin fotos
+        muestreo.tomarFoto();
+        assertThat(muestreo.puntos()).isEmpty(); // con una foto todavía no hay con qué comparar
+
+        citas.record(Duration.ofMillis(20));
+        muestreo.tomarFoto();
+        muestreo.tomarFoto();
+
+        var puntos = muestreo.puntos();
+        assertThat(puntos).hasSize(2);
+        assertThat(puntos.get(0).peticionesPorMinuto()).isPositive(); // la petición cae entre la 1.ª y la 2.ª foto
+        assertThat(puntos.get(1).peticionesPorMinuto()).isZero(); // entre la 2.ª y la 3.ª no hubo tráfico
+        assertThat(puntos.get(1).p95Ms()).isNull();
+        assertThat(puntos.get(1).instanteMs()).isGreaterThanOrEqualTo(puntos.get(0).instanteMs());
+    }
 }

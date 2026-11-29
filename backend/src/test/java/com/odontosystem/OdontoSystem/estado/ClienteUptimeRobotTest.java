@@ -7,9 +7,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -138,5 +143,80 @@ class ClienteUptimeRobotTest {
         reloj[0] = reloj[0].plusSeconds(120); // venció la caché: vuelve a consultar y falla
         assertThat(cliente.consultar().monitores()).hasSize(2);
         servidor.verify();
+    }
+
+    // --- Gráfica de 30 días y lista de caídas --------------------------------------------------
+
+    @Test
+    @DisplayName("Pide 30 rangos de un día en hora de Lima, del más antiguo a hoy")
+    void rangosDeTreintaDias() {
+        List<LocalDate> dias = ClienteUptimeRobot.ultimosDias(Instant.parse("2026-11-29T03:00:00Z")); // 28 nov en Lima
+        assertThat(dias).hasSize(30);
+        assertThat(dias.get(29)).isEqualTo(LocalDate.parse("2026-11-28"));
+        assertThat(dias.get(0)).isEqualTo(LocalDate.parse("2026-10-30"));
+
+        String rangos = ClienteUptimeRobot.rangos(List.of(LocalDate.parse("2026-11-28")));
+        // 28 nov 00:00 en Lima = 05:00 UTC; termina un segundo antes del día siguiente.
+        long inicio = Instant.parse("2026-11-28T05:00:00Z").getEpochSecond();
+        assertThat(rangos).isEqualTo(inicio + "_" + (inicio + 86_399));
+        assertThat(ClienteUptimeRobot.rangos(dias).split("-")).hasSize(30);
+    }
+
+    @Test
+    @DisplayName("Une el % de cada día con su fecha; si no cuadran, no hay gráfica")
+    void porDia() {
+        var dias = List.of(LocalDate.parse("2026-11-27"), LocalDate.parse("2026-11-28"));
+
+        var lista = ClienteUptimeRobot.porDia("100.000-99.375", dias);
+        assertThat(lista).hasSize(2);
+        assertThat(lista.get(0).fecha()).isEqualTo("2026-11-27T12:00-05:00");
+        assertThat(lista.get(1).disponibilidad()).isEqualTo(99.375);
+
+        assertThat(ClienteUptimeRobot.porDia("100.000", dias)).isEmpty();
+        assertThat(ClienteUptimeRobot.porDia("", dias)).isEmpty();
+        assertThat(ClienteUptimeRobot.porDia("100", List.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Lee los % por día cuando la respuesta trae custom_uptime_ranges")
+    void leeDias() {
+        var dias = List.of(LocalDate.parse("2026-11-27"), LocalDate.parse("2026-11-28"));
+        var monitores = ClienteUptimeRobot.leer("""
+                {"stat":"ok","monitors":[{"friendly_name":"API","status":2,"custom_uptime_ratio":"100-100-100",
+                  "custom_uptime_ranges":"99.400-100.000","logs":[]}]}""", dias);
+
+        assertThat(monitores.get(0).dias()).extracting(ClienteUptimeRobot.Dia::disponibilidad)
+                .containsExactly(99.4, 100.0);
+        assertThat(monitores.get(0).caidas()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Guarda las últimas 5 caídas, de la más reciente a la más antigua, sin los avisos de 'volvió'")
+    void ultimasCaidas() throws Exception {
+        StringBuilder logs = new StringBuilder("[");
+        for (int i = 0; i < 7; i++) {
+            logs.append(i == 0 ? "" : ",")
+                    .append("{\"type\":2,\"datetime\":").append(2000 - i * 10).append(",\"duration\":60},")
+                    .append("{\"type\":1,\"datetime\":").append(1999 - i * 10)
+                    .append(",\"duration\":").append(60 + i).append(",\"reason\":{\"code\":\"503\"}}");
+        }
+        logs.append("]");
+
+        var caidas = ClienteUptimeRobot.caidas(new ObjectMapper().readTree(logs.toString()));
+
+        assertThat(caidas).hasSize(5);
+        assertThat(caidas.get(0).inicio()).isEqualTo(Instant.ofEpochSecond(1999));
+        assertThat(caidas.get(4).duracionSegundos()).isEqualTo(64);
+        assertThat(caidas.get(0).motivo()).isEqualTo("503");
+    }
+
+    @Test
+    @DisplayName("El monitor anterior (sin listas) arma la lista de caídas con la última")
+    void constructorCompatible() {
+        var c = new ClienteUptimeRobot.Caida(Instant.EPOCH, 60, "x");
+        assertThat(new ClienteUptimeRobot.Monitor("API", "ARRIBA", 1.0, 1.0, 1.0, 1, c).caidas()).containsExactly(c);
+        var sinCaida = new ClienteUptimeRobot.Monitor("API", "ARRIBA", 1.0, 1.0, 1.0, 1, null);
+        assertThat(sinCaida.caidas()).isEqualTo(Collections.emptyList());
+        assertThat(sinCaida.dias()).isEmpty();
     }
 }

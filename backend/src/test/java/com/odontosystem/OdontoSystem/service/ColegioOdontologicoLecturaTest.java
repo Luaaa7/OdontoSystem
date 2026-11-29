@@ -52,4 +52,23 @@ class ColegioOdontologicoLecturaTest {
 
         assertThat(r.estado()).isEqualTo(EstadoVerificacionCop.NO_ENCONTRADO);
     }
+
+    @Test
+    @DisplayName("Una página distinta, sin tabla y sin decir que no encontró nada → el COP cambió su página")
+    void paginaCambio() {
+        ResultadoVerificacionCop r = ColegioOdontologicoVerificacionService.leerResultado(
+                Jsoup.parse("<html><body><div class='nuevo-buscador'>Resultados</div></body></html>"), "1000");
+
+        assertThat(r.estado()).isEqualTo(EstadoVerificacionCop.PAGINA_CAMBIO);
+        assertThat(r.duracionMs()).isNull();
+    }
+
+    @Test
+    @DisplayName("El resultado puede llevar cuánto tardó la consulta")
+    void conDuracion() {
+        ResultadoVerificacionCop r = ColegioOdontologicoVerificacionService.leerResultado(doc, "1000").conDuracion(1840);
+
+        assertThat(r.duracionMs()).isEqualTo(1840L);
+        assertThat(r.nombreEncontrado()).isEqualTo("PEREZ ROJAS ANA MARIA");
+    }
 }

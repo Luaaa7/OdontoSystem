@@ -1,0 +1,15 @@
+# Quién revisa cada parte del backend. GitHub pide su revisión automáticamente en los PR que la tocan.
+# Responsables: Luana (@Luaaa7) backend, arquitectura, chatbot y monitoreo;
+#               Sebastián (@LordZumba) notificaciones, reseñas, constancias y seguridad de dependencias.
+
+*                                                              @Luaaa7
+
+/backend/src/main/java/com/odontosystem/OdontoSystem/chatbot/  @Luaaa7
+/backend/src/main/java/com/odontosystem/OdontoSystem/estado/   @Luaaa7
+/docs/MONITOREO.md                                             @Luaaa7
+
+/backend/src/main/java/com/odontosystem/OdontoSystem/notificaciones/  @LordZumba
+/backend/src/main/java/com/odontosystem/OdontoSystem/resenas/         @LordZumba
+/backend/src/main/java/com/odontosystem/OdontoSystem/constancias/     @LordZumba
+/backend/dependency-check-suppressions.xml                            @LordZumba
+/docs/security/                                                       @LordZumba
