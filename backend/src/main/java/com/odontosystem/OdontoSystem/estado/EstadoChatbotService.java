@@ -131,7 +131,7 @@ public class EstadoChatbotService {
 
     /** Quita correos y números de 6 o más dígitos (DNI, teléfonos, tarjetas) de un mensaje. */
     static String sinDatosPersonales(String texto) {
-        return texto.replaceAll("\\S+@\\S+", "[correo]")
-                .replaceAll("\\d[\\d\\s-]{4,}\\d", "[número]");
+        return texto.replaceAll("[^\\s@]++@\\S++", "[correo]")
+                .replaceAll("\\d(?:[\\s-]?+\\d){5,}+", "[número]");
     }
 }
