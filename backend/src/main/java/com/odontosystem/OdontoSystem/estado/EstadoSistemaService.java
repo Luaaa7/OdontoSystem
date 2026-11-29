@@ -71,16 +71,16 @@ public class EstadoSistemaService {
      * La app Android usa CapacitorHttp, cuyo User-Agent empieza con "Dalvik/".
      */
     static final String SQL_CANALES = """
-            SELECT to_char((t.fecha_creacion AT TIME ZONE '%1$s')::date, 'YYYY-MM-DD') AS dia,
-                   CASE WHEN t.user_agent ILIKE 'Dalvik/%%' THEN 'APP'
+            SELECT to_char((t.fecha_creacion AT TIME ZONE 'America/Lima')::date, 'YYYY-MM-DD') AS dia,
+                   CASE WHEN t.user_agent ILIKE 'Dalvik/%' THEN 'APP'
                         WHEN t.user_agent ~* '(mobile|android|iphone)' THEN 'CELULAR'
                         ELSE 'COMPUTADORA' END AS canal,
                    count(*) AS total
             FROM tokens_refresco t
-            WHERE (t.fecha_creacion AT TIME ZONE '%1$s')::date >= (now() AT TIME ZONE '%1$s')::date - %2$d
+            WHERE (t.fecha_creacion AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
               AND NOT EXISTS (SELECT 1 FROM tokens_refresco p WHERE p.reemplazado_por = t.id)
             GROUP BY 1, 2
-            """.formatted(ZONA, DIAS_CANALES - 1);
+            """;
 
     static final String SQL_DISPOSITIVOS = """
             SELECT count(*) AS total,

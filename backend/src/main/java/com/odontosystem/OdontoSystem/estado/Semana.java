@@ -12,6 +12,7 @@ import java.util.List;
 /**
  * Utilidades compartidas por las secciones del panel de estado que resumen la última semana.
  * <p>
+ * Las consultas SQL filtran los últimos 7 días de Lima escritos tal cual en cada consulta (sin armar texto).
  * Los días se cuentan en hora de Lima y se envían como el mediodía de ese día (ISO con zona): así el navegador
  * siempre muestra el mismo día, aunque convierta la hora.
  */
@@ -19,17 +20,6 @@ final class Semana {
 
     static final ZoneId ZONA = ZoneId.of("America/Lima");
     static final int DIAS = 7;
-
-    /** Condición SQL "la columna cae en los últimos 7 días de Lima, hoy incluido". */
-    static String desde(String columna) {
-        return "(%1$s AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - %2$d"
-                .formatted(columna, DIAS - 1);
-    }
-
-    /** SQL que agrupa una columna de fecha por día de Lima, con el formato que usa {@link #dias(Clock)}. */
-    static String dia(String columna) {
-        return "to_char((%s AT TIME ZONE 'America/Lima')::date, 'YYYY-MM-DD')".formatted(columna);
-    }
 
     private Semana() {
     }

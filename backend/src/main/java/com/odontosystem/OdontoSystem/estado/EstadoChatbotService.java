@@ -34,19 +34,19 @@ public class EstadoChatbotService {
                                 List<NoEntendido> noEntendidos) {}
 
     static final String SQL_POR_DIA = """
-            SELECT %s AS dia, canal::text AS canal, count(*) AS total
+            SELECT to_char((creado_en AT TIME ZONE 'America/Lima')::date, 'YYYY-MM-DD') AS dia, canal::text AS canal, count(*) AS total
             FROM sesiones_chat
-            WHERE %s
+            WHERE (creado_en AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
             GROUP BY 1, 2
-            """.formatted(Semana.dia("creado_en"), Semana.desde("creado_en"));
+            """;
 
     static final String SQL_INTENCIONES = """
             SELECT coalesce(intencion_detectada, 'DESCONOCIDA') AS intencion, count(*) AS total
             FROM mensajes_chat
-            WHERE tipo_emisor::text = 'USUARIO' AND %s
+            WHERE tipo_emisor::text = 'USUARIO' AND (creado_en AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
             GROUP BY 1
             ORDER BY 2 DESC
-            """.formatted(Semana.desde("creado_en"));
+            """;
 
     static final String SQL_EMBUDO = """
             SELECT count(*) AS abrieron,
@@ -57,21 +57,21 @@ public class EstadoChatbotService {
                        AND m.tipo_emisor::text = 'USUARIO' AND m.intencion_detectada = 'AGENDAR_CITA')) AS pidieron,
                    count(*) FILTER (WHERE EXISTS (SELECT 1 FROM mensajes_chat m WHERE m.sesion_id = s.id
                        AND m.tipo_emisor::text = 'BOT'
-                       AND m.texto_mensaje LIKE '¡Listo! Reservé tu cita%%')) AS reservaron
+                       AND m.texto_mensaje LIKE '¡Listo! Reservé tu cita%')) AS reservaron
             FROM sesiones_chat s
-            WHERE %s
-            """.formatted(Semana.desde("s.creado_en"));
+            WHERE (s.creado_en AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
+            """;
 
     static final String SQL_NO_ENTENDIDOS = """
             SELECT lower(btrim(texto_mensaje)) AS texto, count(*) AS veces
             FROM mensajes_chat
             WHERE tipo_emisor::text = 'USUARIO' AND intencion_detectada = 'DESCONOCIDA'
               AND length(btrim(texto_mensaje)) BETWEEN 2 AND 120
-              AND %s
+              AND (creado_en AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
             GROUP BY 1
             ORDER BY 2 DESC, 1
             LIMIT 10
-            """.formatted(Semana.desde("creado_en"));
+            """;
 
     static final String SQL_REVISADOS = "SELECT texto FROM chatbot_revisados";
 

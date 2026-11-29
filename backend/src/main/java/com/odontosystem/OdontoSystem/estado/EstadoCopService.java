@@ -39,18 +39,18 @@ public class EstadoCopService {
                             CupoReniec cupoReniec, List<DiaCop> porDia, Salud salud, List<Verificacion> recientes) {}
 
     static final String SQL_POR_DIA = """
-            SELECT %s AS dia, resultado::text AS resultado, count(*) AS total
+            SELECT to_char((ejecutado_en AT TIME ZONE 'America/Lima')::date, 'YYYY-MM-DD') AS dia, resultado::text AS resultado, count(*) AS total
             FROM verificaciones_cop
-            WHERE %s
+            WHERE (ejecutado_en AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
             GROUP BY 1, 2
-            """.formatted(Semana.dia("ejecutado_en"), Semana.desde("ejecutado_en"));
+            """;
 
     static final String SQL_SEMANA = """
             SELECT avg(duracion_ms) AS promedio,
-                   count(*) FILTER (WHERE detalle ILIKE '%%RENIEC%%') AS reniec
+                   count(*) FILTER (WHERE detalle ILIKE '%RENIEC%') AS reniec
             FROM verificaciones_cop
-            WHERE %s
-            """.formatted(Semana.desde("ejecutado_en"));
+            WHERE (ejecutado_en AT TIME ZONE 'America/Lima')::date >= (now() AT TIME ZONE 'America/Lima')::date - 6
+            """;
 
     static final String SQL_EN_ESPERA = """
             SELECT count(*) FROM perfiles_odontologo
