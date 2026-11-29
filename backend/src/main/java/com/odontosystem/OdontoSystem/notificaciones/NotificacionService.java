@@ -378,27 +378,44 @@ public class NotificacionService {
      * caído no rompe nada más.
      */
     private boolean enviar(Correo correo) {
-        boolean ok;
+        String falla = null;
         try {
             enviador.enviar(correo.para(), correo.nombre(), correo.asunto(), correo.html());
-            ok = true;
         } catch (RuntimeException e) {
             log.warn("No se pudo enviar el correo \"{}\" a {}: {}", correo.asunto(), correo.para(), e.getMessage());
-            ok = false;
+            falla = detalleDeFalla(e);
         }
-        boolean enviado = ok;
+        boolean ok = falla == null;
+        registrar(correo, CanalNotificacion.EMAIL, falla);
+        guardarEnBandeja(correo);
+        avisarPorPush(correo);
+        return ok;
+    }
+
+    /** Deja el rastro del envío en registro_notificaciones (lo lee el panel de estado). Nunca lanza. */
+    private void registrar(Correo correo, CanalNotificacion canal, String falla) {
         try {
             transaccion.executeWithoutResult(estado -> registroRepository.save(RegistroNotificacion.builder()
-                    .usuarioId(correo.usuarioId()).tipo(correo.tipo()).canal(CanalNotificacion.EMAIL)
-                    .estado(enviado ? EstadoNotificacion.ENVIADA : EstadoNotificacion.FALLIDA)
-                    .enviadoEn(enviado ? OffsetDateTime.now(clock) : null)
+                    .usuarioId(correo.usuarioId()).tipo(correo.tipo()).canal(canal)
+                    .estado(falla == null ? EstadoNotificacion.ENVIADA : EstadoNotificacion.FALLIDA)
+                    .enviadoEn(falla == null ? OffsetDateTime.now(clock) : null)
+                    .detalle(falla)
                     .build()));
         } catch (RuntimeException e) {
             log.warn("No se pudo registrar la notificación: {}", e.getMessage());
         }
-        guardarEnBandeja(correo);
-        avisarPorPush(correo);
-        return ok;
+    }
+
+    /**
+     * Motivo corto de la falla para el panel del equipo: el mensaje del proveedor sin correos ni números largos
+     * (pueden traer la dirección del destinatario) y como máximo 200 caracteres.
+     */
+    static String detalleDeFalla(RuntimeException e) {
+        String mensaje = e.getMessage() == null || e.getMessage().isBlank()
+                ? e.getClass().getSimpleName() : e.getMessage().strip();
+        String limpio = mensaje.replaceAll("[^\\s@<>]++@[^\\s>]++", "[correo]")
+                .replaceAll("\\d(?:[\\s-]?+\\d){5,}+", "[número]");
+        return limpio.length() <= 200 ? limpio : limpio.substring(0, 199) + "…";
     }
 
     /** El mismo aviso en la campanita de la app (aunque el correo haya fallado). Nunca lanza. */
@@ -427,11 +444,17 @@ public class NotificacionService {
      * configurado). Nunca lanza.
      */
     private void avisarPorPush(Correo correo) {
+        int recibidas;
         try {
-            push.enviarAUsuario(correo.usuarioId(), tituloDe(correo), correo.asunto(),
+            recibidas = push.enviarAUsuario(correo.usuarioId(), tituloDe(correo), correo.asunto(),
                     Map.of("tipo", correo.tipo().name()));
         } catch (RuntimeException e) {
             log.warn("No se pudo enviar la push: {}", e.getMessage());
+            recibidas = 0;
+        }
+        // Solo cuenta para el panel si llegó a algún celular (sin celulares registrados no hay push que contar).
+        if (recibidas > 0) {
+            registrar(correo, CanalNotificacion.PUSH, null);
         }
     }
 

@@ -44,6 +44,10 @@ public class RegistroNotificacion {
     @Column(name = "estado", nullable = false)
     private EstadoNotificacion estado;
 
+    /** Por qué falló el envío (sin datos personales); null si salió bien. */
+    @Column(name = "detalle", length = 200)
+    private String detalle;
+
     @Column(name = "enviado_en")
     private OffsetDateTime enviadoEn;
 
