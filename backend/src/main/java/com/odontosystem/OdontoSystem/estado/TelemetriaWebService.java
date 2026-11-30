@@ -130,10 +130,8 @@ public class TelemetriaWebService {
 
     /** Sin correos, números de 6 o más dígitos ni URL (pueden traer tokens); una sola línea y como máximo 300. */
     static String mensaje(String valor) {
-        String m = valor.replaceAll("\\s++", " ").strip()
-                .replaceAll("https?+://\\S++", "[url]")
-                .replaceAll("[^\\s@]++@\\S++", "[correo]")
-                .replaceAll("\\d(?:[\\s-]?+\\d){5,}+", "[número]");
+        String m = DatosPersonales.ocultar(valor.replaceAll("\\s++", " ").strip()
+                .replaceAll("https?+://\\S++", "[url]"));
         return m.length() <= MAX_MENSAJE ? m : m.substring(0, MAX_MENSAJE - 1) + "…";
     }
 

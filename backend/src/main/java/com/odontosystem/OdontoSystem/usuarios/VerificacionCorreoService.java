@@ -86,7 +86,7 @@ public class VerificacionCorreoService {
         }
 
         String codigo = String.format("%06d", RANDOM.nextInt(1_000_000));
-        otps.save(OtpVerificacion.builder()
+        OtpVerificacion guardado = otps.save(OtpVerificacion.builder()
                 .usuarioId(usuario.getId())
                 .destino(usuario.getCorreo())
                 .canal(CanalNotificacion.EMAIL)
@@ -102,8 +102,10 @@ public class VerificacionCorreoService {
                     "minutos", VIGENCIA.toMinutes()));
             enviador.enviar(usuario.getCorreo(), usuario.getNombreCompleto(), "Tu código para verificar tu correo", html);
         } catch (RuntimeException e) {
-            // Se deshace el código guardado: no sirve uno que nunca llegó
+            // Se borra el código guardado: no sirve uno que nunca llegó, y si quedara, el usuario no podría pedir
+            // otro durante un minuto (429). Se borra a mano porque desde enviarAlRegistrarse no hay rollback.
             log.warn("No se pudo enviar el código de verificación de correo: {}", e.getMessage());
+            otps.delete(guardado);
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "No pudimos enviar el código. Inténtalo en unos minutos.");
         }
@@ -142,6 +144,7 @@ public class VerificacionCorreoService {
     }
 
     /** Justo después de registrarse con contraseña. Si el correo no sale, la cuenta igual queda creada. */
+    @Transactional
     public void enviarAlRegistrarse(String correo) {
         try {
             usuarios.findByCorreo(correo.strip()).ifPresent(u -> enviarCodigo(u.getId()));

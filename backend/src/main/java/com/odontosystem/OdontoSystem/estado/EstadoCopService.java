@@ -83,7 +83,7 @@ public class EstadoCopService {
 
     public EstadoCop obtener() {
         Map<String, long[]> porDia = new LinkedHashMap<>();
-        for (String d : Semana.dias(clock)) {
+        for (String d : Semana.fechas(clock)) {
             porDia.put(d, new long[3]);
         }
         long consultas = 0;

@@ -25,7 +25,7 @@ final class Semana {
     }
 
     /** Los últimos 7 días (yyyy-MM-dd), del más antiguo a hoy. */
-    static List<String> dias(Clock clock) {
+    static List<String> fechas(Clock clock) {
         LocalDate hoy = LocalDate.ofInstant(clock.instant(), ZONA);
         List<String> dias = new ArrayList<>();
         for (int i = DIAS - 1; i >= 0; i--) {

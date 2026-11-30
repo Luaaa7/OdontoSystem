@@ -85,7 +85,7 @@ public class EstadoChatbotService {
 
     public EstadoChatbot obtener() {
         Map<String, long[]> porDia = new LinkedHashMap<>();
-        for (String d : Semana.dias(clock)) {
+        for (String d : Semana.fechas(clock)) {
             porDia.put(d, new long[2]);
         }
         long web = 0;
@@ -131,7 +131,6 @@ public class EstadoChatbotService {
 
     /** Quita correos y números de 6 o más dígitos (DNI, teléfonos, tarjetas) de un mensaje. */
     static String sinDatosPersonales(String texto) {
-        return texto.replaceAll("[^\\s@]++@\\S++", "[correo]")
-                .replaceAll("\\d(?:[\\s-]?+\\d){5,}+", "[número]");
+        return DatosPersonales.ocultar(texto);
     }
 }

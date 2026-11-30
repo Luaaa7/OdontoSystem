@@ -137,6 +137,8 @@ class VerificacionCorreoServiceTest {
 
         assertThatThrownBy(() -> servicio.enviarCodigo(usuario.getId()))
                 .satisfies(e -> assertThat(estado(e)).isEqualTo(503));
+        // El código que nunca llegó se borra: si no, el usuario recibiría 429 al pedir otro
+        verify(otps).delete(any(OtpVerificacion.class));
     }
 
     @Test
@@ -210,5 +212,6 @@ class VerificacionCorreoServiceTest {
         doThrow(new IllegalStateException("sin red")).when(enviador).enviar(any(), any(), any(), any());
 
         assertThatCode(() -> servicio.enviarAlRegistrarse("luis@correo.pe")).doesNotThrowAnyException();
+        verify(otps).delete(any(OtpVerificacion.class));
     }
 }

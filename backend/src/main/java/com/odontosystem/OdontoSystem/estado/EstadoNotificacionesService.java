@@ -79,7 +79,7 @@ public class EstadoNotificacionesService {
 
     public EstadoNotificaciones obtener() {
         Map<String, long[]> porDia = new LinkedHashMap<>();
-        for (String d : Semana.dias(clock)) {
+        for (String d : Semana.fechas(clock)) {
             porDia.put(d, new long[2]);
         }
         long correos = 0;
