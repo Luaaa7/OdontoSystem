@@ -9,6 +9,7 @@ import com.odontosystem.OdontoSystem.entity.EstadoNotificacion;
 import com.odontosystem.OdontoSystem.entity.RecordatorioCita;
 import com.odontosystem.OdontoSystem.entity.RegistroNotificacion;
 import com.odontosystem.OdontoSystem.entity.TipoNotificacion;
+import com.odontosystem.OdontoSystem.estado.DatosPersonales;
 import com.odontosystem.OdontoSystem.repository.CitaRepository;
 import com.odontosystem.OdontoSystem.repository.RecordatorioCitaRepository;
 import com.odontosystem.OdontoSystem.repository.RegistroNotificacionRepository;
@@ -413,8 +414,7 @@ public class NotificacionService {
     static String detalleDeFalla(RuntimeException e) {
         String mensaje = e.getMessage() == null || e.getMessage().isBlank()
                 ? e.getClass().getSimpleName() : e.getMessage().strip();
-        String limpio = mensaje.replaceAll("[^\\s@<>]++@[^\\s>]++", "[correo]")
-                .replaceAll("\\d(?:[\\s-]?+\\d){5,}+", "[número]");
+        String limpio = DatosPersonales.ocultar(mensaje);
         return limpio.length() <= 200 ? limpio : limpio.substring(0, 199) + "…";
     }
 

@@ -104,7 +104,7 @@ class GestionPanelServiceTest {
         assertThat(a.app()).isFalse();
         assertThat(a.desde()).isEqualTo("2026-11-30T02:00");
         assertThat(a.hasta()).isEqualTo("2026-11-30T03:30");
-        assertThat(GestionPanelService.local(null)).isNull();
+        assertThat(GestionPanelService.horaLocal(null)).isNull();
     }
 
     @Test

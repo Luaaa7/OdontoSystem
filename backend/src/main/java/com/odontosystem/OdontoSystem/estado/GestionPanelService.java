@@ -104,8 +104,8 @@ public class GestionPanelService {
         Valido v = validar(d);
         Long id = jdbc.queryForObject(SQL_CREAR, Long.class, v.titulo(), v.mensaje(), v.tipo(), d.web(), d.app(),
                 Timestamp.from(v.desde()), Timestamp.from(v.hasta()));
-        return new Aviso(id == null ? 0 : id, v.titulo(), v.mensaje(), v.tipo(), d.web(), d.app(), local(v.desde()),
-                local(v.hasta()));
+        return new Aviso(id == null ? 0 : id, v.titulo(), v.mensaje(), v.tipo(), d.web(), d.app(), horaLocal(v.desde()),
+                horaLocal(v.hasta()));
     }
 
     @Transactional
@@ -116,7 +116,7 @@ public class GestionPanelService {
         if (filas == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ese aviso ya no existe");
         }
-        return new Aviso(id, v.titulo(), v.mensaje(), v.tipo(), d.web(), d.app(), local(v.desde()), local(v.hasta()));
+        return new Aviso(id, v.titulo(), v.mensaje(), v.tipo(), d.web(), d.app(), horaLocal(v.desde()), horaLocal(v.hasta()));
     }
 
     @Transactional
@@ -171,15 +171,15 @@ public class GestionPanelService {
         }
     }
 
-    static String local(Instant instante) {
+    static String horaLocal(Instant instante) {
         return instante == null ? null : LOCAL.format(instante.atZone(Semana.ZONA));
     }
 
     static Aviso aviso(Map<String, Object> f) {
         return new Aviso(Semana.numero(f.get("id")), (String) f.get("titulo"), (String) f.get("mensaje"),
                 (String) f.get("tipo"), Boolean.TRUE.equals(f.get("mostrar_web")),
-                Boolean.TRUE.equals(f.get("mostrar_app")), local(Semana.instante(f.get("desde"))),
-                local(Semana.instante(f.get("hasta"))));
+                Boolean.TRUE.equals(f.get("mostrar_app")), horaLocal(Semana.instante(f.get("desde"))),
+                horaLocal(Semana.instante(f.get("hasta"))));
     }
 
     // ---- Notas de caídas ----------------------------------------------------------------------
