@@ -11,6 +11,7 @@ El proyecto de Supabase está en el plan Free, que **no** incluye backups autom�
 | Formato | `odontosystem_AAAA-MM-DD_HHMM.dump.gpg`: `pg_dump` formato custom, cifrado con AES-256 |
 | Dónde | Artefacto de la ejecución en GitHub Actions; se borra a los 30 días (quedan ~4 respaldos) |
 | Control | Cada ejecución verifica que la copia se puede leer y muestra las filas por tabla en su resumen |
+| Prueba de restauración | Cada ejecución **restaura la copia** en un PostgreSQL vacío con PostGIS (dentro del mismo job) y compara las filas de cada tabla y la versión de Flyway con producción. Si algo falla, el job sale en rojo; la copia ya quedó guardada antes |
 
 ## Configuración (una sola vez)
 
