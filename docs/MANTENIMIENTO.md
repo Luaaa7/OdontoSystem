@@ -1,7 +1,8 @@
 # Mantenimiento de OdontoSystem
 
 Cómo se mantiene el sistema funcionando sin intervención manual: **tareas programadas (cronjobs)**,
-**respaldos** y **scripts**. El monitoreo (qué se mide y cómo se alerta) está en [MONITOREO.md](MONITOREO.md).
+**respaldos**, **scripts** y la **publicación de la app móvil**. El monitoreo (qué se mide y cómo se alerta) está en
+[MONITOREO.md](MONITOREO.md).
 
 ## 1. Tareas programadas (cronjobs)
 
@@ -59,9 +60,32 @@ migraciones nuevas) y Vercel despliega la web.
 |---|---|
 | Backend | OWASP Dependency-Check y OSV-Scanner en cada PR (workflow **Seguridad**) |
 | Web y app | `npm audit` antes de cada versión; los avisos de herramientas de desarrollo (vitest, eslint) no llegan al usuario |
+| Librerías sin uso | Se quitan en vez de parchearlas: en la web se eliminaron `ai`, `@ai-sdk/*`, `streamdown`, `zod` y `@hookform/resolvers` (ningún archivo los usaba), y los avisos bajaron de 18 a 3. Ojo: `npm uninstall` de un paquete que otro exige (como `zod`, pedido por `ai`) no sirve, npm lo vuelve a instalar |
+| Pendiente | Web 3 y app 6 avisos, todos de `vitest` y `vite` (solo desarrollo). Se resuelven subiendo a Vitest 5 y Vite 8 en un PR aparte, porque son versiones mayores |
 | Código | SonarCloud en cada PR: Quality Gate con cobertura ≥ 80 % y calificación A en seguridad para el código nuevo |
 
-## 5. Rutina sugerida
+## 5. App móvil (Android)
+
+La app (repositorio `APPFRONTENDODONTO`, React + Capacitor) no está en Google Play: se instala desde un APK que se
+publica en GitHub Releases. Pasos detallados en `DESPLIEGUE_APP.md` de ese repositorio.
+
+| Práctica | Cómo se cumple |
+|---|---|
+| Versionado | `versionCode` (número entero) y `versionName` en `android/app/build.gradle`. Versión actual: **1.2** (`versionCode 3`). Se suben en cada entrega: Android no instala encima una versión con `versionCode` igual o menor |
+| APK firmado | Cada versión se genera como *release* firmado con el keystore del equipo. Un APK sin firmar no se instala en ningún celular |
+| Custodia de la llave | El `.jks` y sus contraseñas se guardan **fuera del repositorio** (el repositorio es público) y con copia aparte. Si se pierde, la app ya no se puede actualizar: habría que desinstalarla en cada celular |
+| Llaves fuera de git | `android/.gitignore` bloquea `*.jks`, `*.keystore`, `keystore.properties` y la carpeta `app/release/`, donde Android Studio deja el APK firmado |
+| Servicios de Google | La huella SHA-1 de la llave de release tiene que estar registrada en Google Cloud: en el cliente OAuth Android (sin ella, «Continuar con Google» vuelve al login sin mensaje) y en la API key de Firebase (notificaciones push). Si cambia la llave, hay que registrar la nueva |
+| Publicación | Release `vX.Y` en GitHub con el archivo **`OdontoSystem.apk`** (nombre fijo). El enlace `releases/latest/download/OdontoSystem.apk` siempre entrega la última versión |
+| Descarga desde la web | El login muestra «Descargar la app» en Android y un **código QR** en la computadora; ambos llevan a `/app`, con los pasos de instalación. `VERSION_APP` y `TAMANO_APK` (`src/lib/app-movil.ts` de la web) son solo informativos y se actualizan con cada versión |
+| Ícono y splash | Se generan desde `assets/` con `@capacitor/assets` (`DESPLIEGUE_APP.md`, sección F) |
+| Barras del sistema | `index.html` no usa `viewport-fit=cover`: así Capacitor deja el espacio de la barra de estado y de navegación en cualquier versión del WebView. Con `cover`, en WebView 140 o superior la app quedaba debajo de las barras |
+
+**Antes de publicar una versión**, instalarla en un celular y comprobar: en *Ajustes → Apps → OdontoSystem* que la
+versión sea la nueva; que entre con «Continuar con Google»; que llegue una notificación; y que no quede nada debajo de
+las barras del sistema. Después de publicarla, descargarla desde el QR de la web y repetir la comprobación de versión.
+
+## 6. Rutina sugerida
 
 | Frecuencia | Qué revisar |
 |---|---|
@@ -69,3 +93,4 @@ migraciones nuevas) y Vercel despliega la web.
 | Semanal (lunes) | Que el respaldo del domingo esté en verde y su prueba de restauración diga ✅ |
 | Mensual | `npm audit` en la web y la app; avisos de Dependency-Check del backend; plan de Supabase y Railway |
 | Por cada cambio | PR con pruebas, Sonar y Seguridad en verde antes de unir |
+| Por cada versión de la app | Subir `versionCode` y `versionName`, generar el APK firmado con la misma llave, publicarlo como `OdontoSystem.apk` y comprobar la versión instalada (sección 5) |
