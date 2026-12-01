@@ -140,6 +140,7 @@ class BaseDeDatosIntegracionTest {
     @Autowired private com.odontosystem.OdontoSystem.estado.TelemetriaWebService telemetria;
     @Autowired private com.odontosystem.OdontoSystem.estado.EstadoWebService estadoWeb;
     @Autowired private com.odontosystem.OdontoSystem.estado.EstadoNotificacionesService estadoNotificaciones;
+    @Autowired private com.odontosystem.OdontoSystem.mantenimiento.LimpiezaService limpieza;
 
     // ------------------------------------------------------------------ datos de prueba
 
@@ -477,5 +478,35 @@ class BaseDeDatosIntegracionTest {
 
         telemetria.limpiar();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM web_vitals", Integer.class)).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Limpieza diaria: borra tokens y códigos vencidos y deja los vigentes")
+    void limpiezaDiaria() {
+        UUID u = usuario("PACIENTE");
+        UUID viejo = UUID.randomUUID();
+        UUID reemplazo = UUID.randomUUID();
+        UUID vigente = UUID.randomUUID();
+        // Cadena vieja: viejo fue reemplazado por reemplazo, los dos vencieron hace más de 30 días
+        jdbc.update("INSERT INTO tokens_refresco (id, usuario_id, token_hash, fecha_creacion, fecha_expiracion) "
+                + "VALUES (?, ?, 'h-reemplazo', now() - interval '90 days', now() - interval '45 days')", reemplazo, u);
+        jdbc.update("INSERT INTO tokens_refresco (id, usuario_id, token_hash, fecha_creacion, fecha_expiracion, reemplazado_por) "
+                + "VALUES (?, ?, 'h-viejo', now() - interval '100 days', now() - interval '60 days', ?)", viejo, u, reemplazo);
+        jdbc.update("INSERT INTO tokens_refresco (id, usuario_id, token_hash, fecha_expiracion) "
+                + "VALUES (?, ?, 'h-vigente', now() + interval '20 days')", vigente, u);
+        jdbc.update("INSERT INTO otp_verificaciones (usuario_id, destino, canal, codigo_hash, creado_en, expira_en) "
+                + "VALUES (?, 'it-viejo@odontosystem.test', 'EMAIL', repeat('a', 64), now() - interval '20 days', "
+                + "now() - interval '20 days' + interval '10 minutes')", u);
+        jdbc.update("INSERT INTO otp_verificaciones (usuario_id, destino, canal, codigo_hash, expira_en) "
+                + "VALUES (?, 'it-nuevo@odontosystem.test', 'EMAIL', repeat('b', 64), now() + interval '10 minutes')", u);
+
+        var resultado = limpieza.limpiar();
+
+        assertThat(resultado.tokens()).isGreaterThanOrEqualTo(2);
+        assertThat(resultado.codigos()).isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT id FROM tokens_refresco WHERE usuario_id = ?", UUID.class, u))
+                .containsExactly(vigente);
+        assertThat(jdbc.queryForList("SELECT destino FROM otp_verificaciones WHERE usuario_id = ?", String.class, u))
+                .containsExactly("it-nuevo@odontosystem.test");
     }
 }
