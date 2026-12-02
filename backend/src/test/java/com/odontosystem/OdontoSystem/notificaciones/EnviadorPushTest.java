@@ -96,6 +96,21 @@ class EnviadorPushTest {
         assertThat(contenido.get()).contains("\"aud\":\"https://oauth2.googleapis.com/token\"");
     }
 
+    @Test
+    @DisplayName("Si Google niega el permiso, no se intenta el envío a Firebase y el resultado es FALLIDO")
+    void permisoRechazado() throws Exception {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer servidor = MockRestServiceServer.bindTo(builder).build();
+        EnviadorPush push = new EnviadorPush(cuentaDePrueba(), RELOJ, builder);
+
+        servidor.expect(requestTo("https://oauth2.googleapis.com/token"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"invalid_grant\",\"error_description\":\"Invalid JWT\"}"));
+
+        assertThat(push.enviar("tok-1", "T", "C", Map.of())).isEqualTo(Resultado.FALLIDO);
+        servidor.verify(); // solo se llamó al permiso, nunca a messages:send
+    }
+
     /** Parte central (claims) del JWT que va en el campo assertion del formulario. */
     private static String contenidoDelJwt(String formulario) {
         for (String campo : formulario.split("&")) {
