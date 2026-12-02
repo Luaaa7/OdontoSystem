@@ -20,7 +20,7 @@ Hay dos tipos: las de **GitHub Actions** (un `cron` en el workflow, corre en los
 | `TareasVerificacion` | backend | Cada 30 min | Reintenta la verificación COP que falló por la red y revisa los observados con RENIEC |
 | `TareasLiquidaciones` | backend | Cada 1 h | Resuelve plazos vencidos (apelaciones, reclamos, asistencia) y paga las liquidaciones que cumplieron su plazo |
 | `MuestreoRendimiento` | backend | Cada 30 s | Mide la velocidad de la API para el panel de estado |
-| `TelemetriaWebService.limpiar` | backend | Todos los días 04:20 | Borra la telemetría de la web de más de 30 días |
+| `TelemetriaWebService.limpiar` | backend | Todos los días 04:20 | Borra la telemetría de la web y de la app de más de 30 días (y los celulares que no abren la app hace 30 días) |
 | `LimpiezaService.limpiar` | backend | Todos los días 04:40 | Borra los tokens de sesión vencidos hace más de 30 días y los códigos de verificación vencidos hace más de 7 |
 
 Las tareas de limpieza corren de madrugada, cuando casi nadie usa el sistema, y dejan en el log cuántas filas
@@ -77,6 +77,7 @@ publica en GitHub Releases. Pasos detallados en `DESPLIEGUE_APP.md` de ese repos
 | Custodia de la llave | El `.jks` y sus contraseñas se guardan **fuera del repositorio** (el repositorio es público) y con copia aparte. Si se pierde, la app ya no se puede actualizar: habría que desinstalarla en cada celular |
 | Llaves fuera de git | `android/.gitignore` bloquea `*.jks`, `*.keystore`, `keystore.properties` y la carpeta `app/release/`, donde Android Studio deja el APK firmado |
 | Servicios de Google | La huella SHA-1 de la llave de release tiene que estar registrada en Google Cloud: en el cliente OAuth Android (sin ella, «Continuar con Google» vuelve al login sin mensaje) y en la API key de Firebase (notificaciones push). Si cambia la llave, hay que registrar la nueva |
+| Versión en el panel | Al abrirse, la app informa su versión (id al azar, sin datos del usuario). En Railway, `APP_VERSION_ACTUAL` = la versión publicada: el panel marca las demás como desactualizadas |
 | Publicación | Release `vX.Y` en GitHub con el archivo **`OdontoSystem.apk`** (nombre fijo). El enlace `releases/latest/download/OdontoSystem.apk` siempre entrega la última versión |
 | Descarga desde la web | El login muestra «Descargar la app» en Android y un **código QR** en la computadora; ambos llevan a `/app`, con los pasos de instalación. `VERSION_APP` y `TAMANO_APK` (`src/lib/app-movil.ts` de la web) son solo informativos y se actualizan con cada versión |
 | Ícono y splash | Se generan desde `assets/` con `@capacitor/assets` (`DESPLIEGUE_APP.md`, sección F) |

@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code {"tipo":"vitals","ruta":"/paciente/catalogo","lcp_ms":1800,"inp_ms":120,"cls":0.02}}</li>
  *   <li>{@code {"tipo":"error","ruta":"/paciente/agendar","mensaje":"TypeError: ..."}}</li>
+ *   <li>La app (Android) manda los mismos errores con {@code "canal":"app"} y, al abrirse, su versión:
+ *       {@code {"tipo":"app","version":"1.6","dispositivo":"<uuid al azar>"}}</li>
  * </ul>
  * Como cualquiera puede llamarlo, no se confía en nada: la ruta se reduce a la parte fija (los ids se cambian por
  * {@code :id}), el mensaje pierde correos, números largos y URL, los valores fuera de rango se rechazan y el
@@ -37,11 +39,18 @@ public class TelemetriaWebService {
     static final String SQL_ERROR = "INSERT INTO errores_web (mensaje, ruta, navegador) VALUES (?, ?, ?)";
     static final String SQL_LIMPIAR_VITALS = "DELETE FROM web_vitals WHERE creado_en < now() - interval '30 days'";
     static final String SQL_LIMPIAR_ERRORES = "DELETE FROM errores_web WHERE creado_en < now() - interval '30 days'";
+    /** Un celular = una fila: si ya estaba, se actualiza su versión y cuándo se vio. */
+    static final String SQL_APP = """
+            INSERT INTO app_versiones (dispositivo, version) VALUES (?, ?)
+            ON CONFLICT (dispositivo) DO UPDATE SET version = EXCLUDED.version, visto_en = now()
+            """;
+    static final String SQL_LIMPIAR_APP = "DELETE FROM app_versiones WHERE visto_en < now() - interval '30 days'";
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern UUID = Pattern.compile(
             "[0-9a-fA-F]{8}+-[0-9a-fA-F]{4}+-[0-9a-fA-F]{4}+-[0-9a-fA-F]{4}+-[0-9a-fA-F]{12}+");
     private static final Pattern RUTA_VALIDA = Pattern.compile("[A-Za-z0-9/_.:-]++");
+    private static final Pattern VERSION = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){1,2}");
 
     private final JdbcTemplate jdbc;
 
@@ -64,7 +73,8 @@ public class TelemetriaWebService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El evento no es JSON");
         }
         String ruta = ruta(evento.path("ruta").asText(""));
-        String navegador = navegador(userAgent);
+        boolean desdeApp = "app".equals(evento.path("canal").asText(""));
+        String navegador = desdeApp ? app(userAgent) : navegador(userAgent);
         switch (evento.path("tipo").asText("")) {
             case "vitals" -> {
                 Integer lcp = milisegundos(evento.get("lcp_ms"));
@@ -82,7 +92,15 @@ public class TelemetriaWebService {
                 }
                 jdbc.update(SQL_ERROR, mensaje, ruta, navegador);
             }
-            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tipo debe ser vitals o error");
+            case "app" -> {
+                String version = evento.path("version").asText("").strip();
+                String dispositivo = evento.path("dispositivo").asText("").strip().toLowerCase(Locale.ROOT);
+                if (!VERSION.matcher(version).matches() || !UUID.matcher(dispositivo).matches()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Versión o dispositivo inválidos");
+                }
+                jdbc.update(SQL_APP, dispositivo, version);
+            }
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tipo debe ser vitals, error o app");
         }
     }
 
@@ -91,6 +109,13 @@ public class TelemetriaWebService {
     public void limpiar() {
         jdbc.update(SQL_LIMPIAR_VITALS);
         jdbc.update(SQL_LIMPIAR_ERRORES);
+        jdbc.update(SQL_LIMPIAR_APP);
+    }
+
+    /** Errores de la app: «App Android» o «App iPhone», para separarlos de los de la web en el panel. */
+    static String app(String userAgent) {
+        String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        return ua.contains("iphone") || ua.contains("ipad") ? "App iPhone" : "App Android";
     }
 
     /** Solo el camino, sin consulta ni #, con los ids cambiados por :id. Lo que no parezca una ruta queda como /otra. */

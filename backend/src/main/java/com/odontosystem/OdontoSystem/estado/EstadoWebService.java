@@ -1,5 +1,6 @@
 package com.odontosystem.OdontoSystem.estado;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -13,9 +14,10 @@ import java.util.Map;
  *   <li>Velocidad: el percentil 75 de lo medido (lo que recomienda Google: 3 de cada 4 visitas fueron así o mejor).</li>
  *   <li>Páginas: las más visitadas y cuánto tardaron en verse (también p75).</li>
  *   <li>Errores: los de JavaScript agrupados por mensaje, con la ruta y el navegador de la última vez.</li>
- *   <li>Versiones de la app: la app todavía no informa su versión, así que la lista va vacía.</li>
+ *   <li>Versiones de la app: cuántos celulares abrieron la app en los últimos 30 días, por versión. La «actual» es
+ *       {@code APP_VERSION_ACTUAL} (Railway) o, si está vacía, la más alta que se vio.</li>
  * </ul>
- * Los datos los manda la web a {@code POST /api/public/telemetria} ({@link TelemetriaWebService}).
+ * Los datos los mandan la web y la app a {@code POST /api/public/telemetria} ({@link TelemetriaWebService}).
  */
 @Service
 public class EstadoWebService {
@@ -60,10 +62,19 @@ public class EstadoWebService {
             LIMIT 10
             """;
 
-    private final JdbcTemplate jdbc;
+    static final String SQL_VERSIONES = """
+            SELECT version, count(*) AS celulares
+            FROM app_versiones
+            WHERE visto_en >= now() - interval '30 days'
+            GROUP BY version
+            """;
 
-    public EstadoWebService(JdbcTemplate jdbc) {
+    private final JdbcTemplate jdbc;
+    private final String versionActual;
+
+    public EstadoWebService(JdbcTemplate jdbc, @Value("${app.estado.version-app-actual:}") String versionActual) {
         this.jdbc = jdbc;
+        this.versionActual = versionActual == null ? "" : versionActual.strip();
     }
 
     public EstadoWeb obtener() {
@@ -79,7 +90,44 @@ public class EstadoWebService {
                             ultimo == null ? null : ultimo.toString());
                 })
                 .toList();
-        return new EstadoWeb(vitals(), paginas, errores, List.of());
+        return new EstadoWeb(vitals(), paginas, errores, versionesApp());
+    }
+
+    /** De la más nueva a la más vieja; marca como actual la publicada (o la más alta si no se configuró). */
+    private List<VersionApp> versionesApp() {
+        List<Map.Entry<String, Long>> filas = jdbc.queryForList(SQL_VERSIONES).stream()
+                .map(f -> Map.entry(String.valueOf(f.get("version")), Semana.numero(f.get("celulares"))))
+                .sorted((a, b) -> compararVersiones(b.getKey(), a.getKey()))
+                .toList();
+        if (filas.isEmpty()) {
+            return List.of();
+        }
+        String actual = versionActual.isEmpty() ? filas.get(0).getKey() : versionActual;
+        return filas.stream()
+                .map(f -> new VersionApp(f.getKey(), f.getValue(), compararVersiones(f.getKey(), actual) >= 0))
+                .toList();
+    }
+
+    /** «1.10» es mayor que «1.9»: se compara número por número, no como texto. */
+    static int compararVersiones(String a, String b) {
+        String[] x = a.split("\\.");
+        String[] y = b.split("\\.");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? entero(x[i]) : 0;
+            int q = i < y.length ? entero(y[i]) : 0;
+            if (p != q) {
+                return Integer.compare(p, q);
+            }
+        }
+        return 0;
+    }
+
+    private static int entero(String parte) {
+        try {
+            return Integer.parseInt(parte);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /** null si en la semana no llegó ninguna medición de cuánto tarda en verse la página. */

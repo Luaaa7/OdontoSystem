@@ -17,7 +17,7 @@ import static org.mockito.Mockito.when;
 class EstadoWebServiceTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    private final EstadoWebService servicio = new EstadoWebService(jdbc);
+    private final EstadoWebService servicio = new EstadoWebService(jdbc, "");
 
     @Test
     @DisplayName("Arma la sección con los valores redondeados y la fecha del último error")
@@ -69,5 +69,48 @@ class EstadoWebServiceTest {
 
         assertThat(e.vitals()).isEqualTo(new EstadoWebService.Vitals(2000, 0, 0, 2));
         assertThat(e.errores().get(0).ultimo()).isNull();
+    }
+
+    @Test
+    @DisplayName("Versiones de la app: de la más nueva a la más vieja (1.10 > 1.9) y la más alta es la actual")
+    void versionesApp() {
+        when(jdbc.queryForList(EstadoWebService.SQL_VITALS)).thenReturn(List.of());
+        when(jdbc.queryForList(EstadoWebService.SQL_VERSIONES)).thenReturn(List.of(
+                fila("version", "1.4", "celulares", 2L),
+                fila("version", "1.10", "celulares", 1L),
+                fila("version", "1.9", "celulares", 5L)));
+
+        var e = servicio.obtener();
+
+        assertThat(e.versionesApp()).containsExactly(
+                new EstadoWebService.VersionApp("1.10", 1, true),
+                new EstadoWebService.VersionApp("1.9", 5, false),
+                new EstadoWebService.VersionApp("1.4", 2, false));
+    }
+
+    @Test
+    @DisplayName("Con APP_VERSION_ACTUAL, esa es la actual: una versión de prueba más nueva no deja vieja a la publicada")
+    void versionPublicada() {
+        var conPublicada = new EstadoWebService(jdbc, " 1.6 ");
+        when(jdbc.queryForList(EstadoWebService.SQL_VITALS)).thenReturn(List.of());
+        when(jdbc.queryForList(EstadoWebService.SQL_VERSIONES)).thenReturn(List.of(
+                fila("version", "1.6", "celulares", 3L),
+                fila("version", "1.7", "celulares", 1L),
+                fila("version", "1.5", "celulares", 4L)));
+
+        assertThat(conPublicada.obtener().versionesApp()).containsExactly(
+                new EstadoWebService.VersionApp("1.7", 1, true),
+                new EstadoWebService.VersionApp("1.6", 3, true),
+                new EstadoWebService.VersionApp("1.5", 4, false));
+    }
+
+    @Test
+    @DisplayName("Compara versiones número por número")
+    void comparar() {
+        assertThat(EstadoWebService.compararVersiones("1.10", "1.9")).isPositive();
+        assertThat(EstadoWebService.compararVersiones("1.6", "1.6.0")).isZero();
+        assertThat(EstadoWebService.compararVersiones("1.5.2", "1.6")).isNegative();
+        // Una parte que no es número cuenta como 0 (no rompe el panel)
+        assertThat(EstadoWebService.compararVersiones("1.x", "1.0")).isZero();
     }
 }

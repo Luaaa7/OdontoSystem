@@ -57,6 +57,52 @@ class TelemetriaWebServiceTest {
                 "TypeError: fallo para [correo] en [url] DNI [número]", "/paciente/agendar/:id", "Chrome Android");
     }
 
+    @Test
+    @DisplayName("La app registra su versión con su id al azar (un celular = una fila)")
+    void guardaVersionApp() {
+        servicio.registrar("{\"tipo\":\"app\",\"version\":\"1.6\",\"dispositivo\":\"3F2B8C1E-9A4D-4E5F-8B6A-1C2D3E4F5A6B\"}",
+                CHROME);
+
+        verify(jdbc).update(TelemetriaWebService.SQL_APP, "3f2b8c1e-9a4d-4e5f-8b6a-1c2d3e4f5a6b", "1.6");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"tipo\":\"app\",\"version\":\"1.6\"}",
+            "{\"tipo\":\"app\",\"version\":\"uno\",\"dispositivo\":\"3f2b8c1e-9a4d-4e5f-8b6a-1c2d3e4f5a6b\"}",
+            "{\"tipo\":\"app\",\"version\":\"1.6\",\"dispositivo\":\"ana@gmail.com\"}"})
+    @DisplayName("Rechaza una versión o un id que no tienen el formato esperado")
+    void rechazaVersionApp(String cuerpo) {
+        assertThatThrownBy(() -> servicio.registrar(cuerpo, CHROME)).isInstanceOf(ResponseStatusException.class);
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    @DisplayName("Los errores de la app se guardan como «App Android» para separarlos de los de la web")
+    void errorDeLaApp() {
+        servicio.registrar("{\"tipo\":\"error\",\"canal\":\"app\",\"ruta\":\"/misCitas\",\"mensaje\":\"TypeError: x\"}",
+                "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+
+        verify(jdbc).update(TelemetriaWebService.SQL_ERROR, "TypeError: x", "/misCitas", "App Android");
+    }
+
+    @Test
+    @DisplayName("Los errores de la app en iPhone se guardan como «App iPhone»")
+    void errorDeLaAppIphone() {
+        servicio.registrar("{\"tipo\":\"error\",\"canal\":\"app\",\"ruta\":\"/inicio\",\"mensaje\":\"TypeError: y\"}",
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148");
+
+        verify(jdbc).update(TelemetriaWebService.SQL_ERROR, "TypeError: y", "/inicio", "App iPhone");
+    }
+
+    @Test
+    @DisplayName("Un error de la app sin User-Agent se guarda como «App Android»")
+    void errorDeLaAppSinUserAgent() {
+        servicio.registrar("{\"tipo\":\"error\",\"canal\":\"app\",\"ruta\":\"/inicio\",\"mensaje\":\"TypeError: z\"}", null);
+
+        verify(jdbc).update(TelemetriaWebService.SQL_ERROR, "TypeError: z", "/inicio", "App Android");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "no es json", "[1,2]", "{\"tipo\":\"otro\"}", "{\"tipo\":\"error\",\"mensaje\":\"  \"}"})
     @DisplayName("Rechaza con 400 lo que no es un evento válido")
@@ -114,5 +160,6 @@ class TelemetriaWebServiceTest {
         servicio.limpiar();
         verify(jdbc).update(TelemetriaWebService.SQL_LIMPIAR_VITALS);
         verify(jdbc).update(TelemetriaWebService.SQL_LIMPIAR_ERRORES);
+        verify(jdbc).update(TelemetriaWebService.SQL_LIMPIAR_APP);
     }
 }
