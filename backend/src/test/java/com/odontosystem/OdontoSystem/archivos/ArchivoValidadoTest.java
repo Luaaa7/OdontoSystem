@@ -19,7 +19,8 @@ class ArchivoValidadoTest {
 
         assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
         assertThat(a).isNotEqualTo(new ArchivoValidado(new byte[] {3}, formato));
-        assertThat(a).isNotEqualTo(new Object());
+        Object otroTipo = new Object();
+        assertThat(a).isNotEqualTo(otroTipo);
         assertThat(a.toString()).isEqualTo("ArchivoValidado[" + formato + ", 2 bytes]");
         ArchivoValidado vacio = new ArchivoValidado(null, null);
         assertThat(vacio.toString()).isEqualTo("ArchivoValidado[null, 0 bytes]");

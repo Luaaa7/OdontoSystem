@@ -18,7 +18,8 @@ class ConstanciaRecordTest {
         assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
         assertThat(a).isNotEqualTo(new Constancia("constancia-1.pdf", new byte[] {9}));
         assertThat(a).isNotEqualTo(new Constancia("otra.pdf", new byte[] {1, 2, 3}));
-        assertThat(a).isNotEqualTo("constancia-1.pdf");
+        Object otroTipo = new Object();
+        assertThat(a).isNotEqualTo(otroTipo);
         assertThat(a.toString()).isEqualTo("Constancia[constancia-1.pdf, 3 bytes]");
         assertThat(new Constancia(null, null).toString()).isEqualTo("Constancia[null, 0 bytes]");
         assertThat(new Constancia(null, null)).isEqualTo(new Constancia(null, null));
