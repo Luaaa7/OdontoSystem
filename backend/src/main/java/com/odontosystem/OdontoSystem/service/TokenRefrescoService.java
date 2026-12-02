@@ -10,11 +10,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 
 @Service
 @RequiredArgsConstructor
 public class TokenRefrescoService {
+
+    /**
+     * Margen para dos renovaciones casi simultáneas con el mismo token (dos pestañas de la web). Pasado este tiempo,
+     * volver a usar un token ya renovado se trata como robo y se cierran todas las sesiones.
+     */
+    static final Duration GRACIA_RENOVACION = Duration.ofSeconds(30);
 
     private final TokenRefrescoRepository tokenRefrescoRepository;
     private final JwtService jwtService;
@@ -44,6 +51,11 @@ public class TokenRefrescoService {
                 .orElseThrow(() -> new TokenInvalidoException("Refresh token no reconocido"));
 
         if (existente.isRevocado()) {
+            if (recienRenovado(existente)) {
+                // Otra pestaña (o una petición en paralelo) lo renovó hace un instante con este mismo token:
+                // no es un robo. Se rechaza sin cerrar todas las sesiones; el cliente toma la sesión nueva.
+                throw new TokenInvalidoException("Refresh token ya renovado hace un momento");
+            }
             // Llamada a OTRO bean -> sí pasa por el proxy de Spring -> REQUIRES_NEW funciona de verdad
             revocacionSesionesService.revocarTodasLasSesionesDelUsuario(existente.getUsuario().getId());
             throw new TokenInvalidoException("Refresh token reutilizado — todas las sesiones fueron revocadas");
@@ -87,4 +99,11 @@ public class TokenRefrescoService {
     }
 
     public record ResultadoRotacion(Usuario usuario, String refreshTokenPlano) {}
+
+    /** El token se revocó porque se renovó (no por cerrar sesión) y eso pasó hace menos de GRACIA_RENOVACION. */
+    private static boolean recienRenovado(TokenRefresco token) {
+        return token.getReemplazadoPor() != null
+                && token.getFechaRevocacion() != null
+                && token.getFechaRevocacion().isAfter(OffsetDateTime.now().minus(GRACIA_RENOVACION));
+    }
 }

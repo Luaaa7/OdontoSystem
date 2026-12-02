@@ -47,6 +47,14 @@ public class JwtService {
                 .compact();
     }
 
+    /**
+     * Lee el token UNA sola vez: verifica la firma y que no haya vencido, y devuelve sus datos.
+     * Lanza una excepción (JwtException) si el token vence, está alterado o mal formado.
+     */
+    public Claims leerClaims(String token) {
+        return extractAllClaims(token);
+    }
+
     public String extractCorreo(String token) {
         return extractClaim(token, Claims::getSubject);
     }

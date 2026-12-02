@@ -124,6 +124,47 @@ class TokenRefrescoServiceTest {
     }
 
     @Test
+    @DisplayName("Dos pestañas renuevan casi a la vez: la segunda recibe 401 pero NO se cierran todas las sesiones")
+    void reusoDentroDeLaGracia() {
+        String plano = jwt.generarRefreshTokenPlano();
+        TokenRefresco renovado = token(plano, true, OffsetDateTime.now().plusDays(10));
+        renovado.setFechaRevocacion(OffsetDateTime.now().minusSeconds(3));
+        renovado.setReemplazadoPor(TokenRefresco.builder().usuario(lucia).build());
+        when(repositorio.findByTokenHash(jwt.hashearToken(plano))).thenReturn(Optional.of(renovado));
+
+        assertThatThrownBy(() -> servicio.rotar(plano, http))
+                .isInstanceOf(TokenInvalidoException.class)
+                .hasMessageContaining("renovado");
+        verify(revocacion, never()).revocarTodasLasSesionesDelUsuario(any());
+        verify(repositorio, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Reusar un token renovado hace más de 30 s sí se trata como robo y cierra todas las sesiones")
+    void reusoPasadaLaGracia() {
+        String plano = jwt.generarRefreshTokenPlano();
+        TokenRefresco renovado = token(plano, true, OffsetDateTime.now().plusDays(10));
+        renovado.setFechaRevocacion(OffsetDateTime.now().minus(TokenRefrescoService.GRACIA_RENOVACION).minusSeconds(5));
+        renovado.setReemplazadoPor(TokenRefresco.builder().usuario(lucia).build());
+        when(repositorio.findByTokenHash(jwt.hashearToken(plano))).thenReturn(Optional.of(renovado));
+
+        assertThatThrownBy(() -> servicio.rotar(plano, http)).hasMessageContaining("reutilizado");
+        verify(revocacion).revocarTodasLasSesionesDelUsuario(lucia.getId());
+    }
+
+    @Test
+    @DisplayName("Un token de una sesión cerrada (revocado sin reemplazo) no tiene gracia: cierra todas las sesiones")
+    void reusoDeSesionCerrada() {
+        String plano = jwt.generarRefreshTokenPlano();
+        TokenRefresco cerrado = token(plano, true, OffsetDateTime.now().plusDays(10));
+        cerrado.setFechaRevocacion(OffsetDateTime.now().minusSeconds(2));
+        when(repositorio.findByTokenHash(jwt.hashearToken(plano))).thenReturn(Optional.of(cerrado));
+
+        assertThatThrownBy(() -> servicio.rotar(plano, http)).hasMessageContaining("reutilizado");
+        verify(revocacion).revocarTodasLasSesionesDelUsuario(lucia.getId());
+    }
+
+    @Test
     @DisplayName("Un token vencido se rechaza sin crear uno nuevo")
     void tokenVencido() {
         String plano = jwt.generarRefreshTokenPlano();

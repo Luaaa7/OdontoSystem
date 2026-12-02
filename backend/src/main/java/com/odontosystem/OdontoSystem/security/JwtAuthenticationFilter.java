@@ -1,6 +1,7 @@
 package com.odontosystem.OdontoSystem.security;
 
 import com.odontosystem.OdontoSystem.repository.UsuarioRepository;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,28 +41,31 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         final String jwt = authHeader.substring(7);
-        final String correo;
+        final Claims claims;
         try {
-            correo = jwtService.extractCorreo(jwt);
+            // Se lee UNA sola vez (firma y vencimiento). Antes se leía dos veces y, si vencía justo entre
+            // las dos lecturas, la segunda lanzaba ExpiredJwtException fuera del try y salía un 500.
+            claims = jwtService.leerClaims(jwt);
         } catch (RuntimeException e) {
             // Token vencido, mal formado o con firma inválida: se sigue sin autenticar y,
-            // si la ruta lo exige, RespuestasSeguridad responde 401 (antes salía un 500).
+            // si la ruta lo exige, RespuestasSeguridad responde 401 para que el cliente lo renueve.
             filterChain.doFilter(request, response);
             return;
         }
 
+        final String correo = claims.getSubject();
         if (correo != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            usuarioRepository.findByCorreo(correo).ifPresent(usuario -> {
-                UsuarioPrincipal principal = new UsuarioPrincipal(usuario);
-
-                if (jwtService.isTokenValid(jwt, principal)) {
-                    UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
-                            principal, null, principal.getAuthorities()
-                    );
-                    authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                    SecurityContextHolder.getContext().setAuthentication(authToken);
-                }
-            });
+            usuarioRepository.findByCorreo(correo)
+                    .map(UsuarioPrincipal::new)
+                    // Una cuenta eliminada o desactivada deja de servir al instante, no cuando vence su token
+                    .filter(UsuarioPrincipal::isEnabled)
+                    .ifPresent(principal -> {
+                        UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()
+                        );
+                        authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                        SecurityContextHolder.getContext().setAuthentication(authToken);
+                    });
         }
 
         filterChain.doFilter(request, response);
