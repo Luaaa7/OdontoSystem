@@ -2,6 +2,7 @@ package com.odontosystem.OdontoSystem.notificaciones;
 
 import com.odontosystem.OdontoSystem.citas.CitaCambioEstado;
 import com.odontosystem.OdontoSystem.citas.CitaReprogramada;
+import com.odontosystem.OdontoSystem.citas.PropuestaReprogramacionCreada;
 import com.odontosystem.OdontoSystem.entity.CanalNotificacion;
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
@@ -266,6 +267,33 @@ public class NotificacionService {
         }).orElseGet(List::of));
         if (correos != null) {
             correos.forEach(this::enviar);
+        }
+    }
+
+    /**
+     * Lo llama {@link AvisosCitas} cuando el odontólogo propone otro horario: el paciente recibe correo, push y aviso
+     * en la bandeja con los horarios propuestos y el plazo para responder (en la app o la web).
+     */
+    public void avisarPropuestaDeCambio(PropuestaReprogramacionCreada evento) {
+        if (!enviador.activo()) {
+            return;
+        }
+        Correo correo = transaccion.execute(estado -> citaRepository.conDetalle(evento.citaId()).map(cita -> {
+            Map<String, Object> v = datosDeLaCita(cita);
+            v.put("saludo", v.get("paciente"));
+            v.put("horarios", evento.horarios().stream()
+                    .map(h -> FECHA.format(h.atZoneSameInstant(ZONA)) + " a las " + HORA.format(h.atZoneSameInstant(ZONA)))
+                    .toList());
+            v.put("mensaje", evento.mensaje());
+            var limite = evento.venceEn().atZoneSameInstant(ZONA);
+            v.put("limite", FECHA.format(limite) + " a las " + HORA.format(limite));
+            String asunto = "Tu odontólogo propone cambiar tu cita del " + v.get("fecha");
+            return new Correo(cita.getPaciente().getId(), cita.getPaciente().getCorreo(),
+                    cita.getPaciente().getNombreCompleto(), asunto, plantillas.armar("propuesta-reprogramacion", v),
+                    TipoNotificacion.AVISO_REPROGRAMACION, "Tu odontólogo propone otro horario", cita.getId());
+        }).orElse(null));
+        if (correo != null) {
+            enviar(correo);
         }
     }
 

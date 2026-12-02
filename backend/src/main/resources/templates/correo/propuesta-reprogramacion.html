@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head><meta charset="UTF-8"><title>Tu odontólogo propone otro horario</title></head>
+<body style="margin:0;padding:0;background:#f2f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f2933;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f7;padding:24px 12px;">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;">
+      <tr><td style="background:#0f766e;color:#ffffff;padding:20px 24px;font-size:20px;font-weight:bold;">OdontoSystem</td></tr>
+      <tr><td style="padding:24px;">
+        <p style="font-size:18px;margin:0 0 12px;">Hola <span th:text="${saludo}">Nadia</span>,</p>
+        <p style="margin:0 0 16px;line-height:1.5;">
+          <strong th:text="${odontologo}">Hugo Ccahuana</strong> no podrá atenderte en el horario de tu cita y te
+          propone <strong>cambiarla</strong>. Tú decides: tu depósito sigue pagado y no tienes que volver a pagar.
+        </p>
+        <p th:if="${mensaje}" style="margin:0 0 16px;padding:12px 16px;background:#f8fafc;border-radius:8px;line-height:1.5;font-style:italic;color:#3e4c59;">
+          «<span th:text="${mensaje}">Tuve una emergencia, disculpa las molestias.</span>»
+        </p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f0fdfa;border-left:4px solid #0f766e;border-radius:8px;">
+          <tr><td style="padding:6px 18px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+              <tr><td style="padding:11px 12px 9px 0;width:118px;vertical-align:top;font-size:11px;font-weight:bold;letter-spacing:0.5px;text-transform:uppercase;color:#0f766e;">Servicio</td><td style="padding:9px 0;font-size:15px;line-height:1.45;color:#1f2933;"><strong th:text="${servicio}">Resina estética</strong></td></tr>
+              <tr><td style="padding:11px 12px 9px 0;width:118px;vertical-align:top;font-size:11px;font-weight:bold;letter-spacing:0.5px;text-transform:uppercase;color:#0f766e;border-top:1px solid #cdeee7;">Horario actual</td><td style="padding:9px 0;font-size:15px;line-height:1.45;color:#1f2933;border-top:1px solid #cdeee7;"><span style="color:#7b8794;text-decoration:line-through;"><span th:text="${fecha}">miércoles 2 de diciembre</span> a las <span th:text="${hora}">11:00</span></span></td></tr>
+              <tr><td style="padding:11px 12px 9px 0;width:118px;vertical-align:top;font-size:11px;font-weight:bold;letter-spacing:0.5px;text-transform:uppercase;color:#0f766e;border-top:1px solid #cdeee7;">Propone</td><td style="padding:9px 0;font-size:15px;line-height:1.6;color:#1f2933;border-top:1px solid #cdeee7;">
+                <div th:each="h : ${horarios}"><strong th:text="${h}">jueves 3 de diciembre a las 16:00</strong></div>
+              </td></tr>
+            </table>
+          </td></tr>
+        </table>
+        <p style="margin:16px 0 0;line-height:1.5;">
+          Entra a OdontoSystem para <strong>elegir uno de estos horarios</strong>, escoger otro día que te acomode o
+          cancelar con la devolución completa de tu depósito.
+        </p>
+        <p style="margin:12px 0 0;line-height:1.5;color:#52606d;">
+          Tienes hasta el <strong th:text="${limite}">miércoles 2 de diciembre a las 09:00</strong>. Si no respondes,
+          la cita se cancela y te devolvemos el depósito completo.
+        </p>
+      </td></tr>
+      <tr><td style="padding:16px 24px;background:#f8fafc;color:#7b8794;font-size:12px;">
+        Este es un mensaje automático de OdontoSystem (Ica). No respondas a este correo.
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

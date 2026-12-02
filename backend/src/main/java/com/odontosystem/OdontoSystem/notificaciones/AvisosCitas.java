@@ -2,6 +2,7 @@ package com.odontosystem.OdontoSystem.notificaciones;
 
 import com.odontosystem.OdontoSystem.citas.CitaCambioEstado;
 import com.odontosystem.OdontoSystem.citas.CitaReprogramada;
+import com.odontosystem.OdontoSystem.citas.PropuestaReprogramacionCreada;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
@@ -41,6 +42,16 @@ public class AvisosCitas {
             notificaciones.avisarReprogramacion(evento);
         } catch (RuntimeException e) {
             log.warn("No se pudo avisar la reprogramación de la cita {}: {}", evento.citaOrigenId(), e.getMessage());
+        }
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void alProponerCambio(PropuestaReprogramacionCreada evento) {
+        try {
+            notificaciones.avisarPropuestaDeCambio(evento);
+        } catch (RuntimeException e) {
+            log.warn("No se pudo avisar la propuesta de cambio de la cita {}: {}", evento.citaId(), e.getMessage());
         }
     }
 }

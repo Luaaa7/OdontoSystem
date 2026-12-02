@@ -4,9 +4,11 @@ import com.odontosystem.OdontoSystem.citas.CitaDtos.CitaResponse;
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
 import com.odontosystem.OdontoSystem.entity.PerfilOdontologo;
+import com.odontosystem.OdontoSystem.entity.PropuestaReprogramacion;
 import com.odontosystem.OdontoSystem.entity.Servicio;
 import com.odontosystem.OdontoSystem.repository.CitaRepository;
 import com.odontosystem.OdontoSystem.repository.PagoRepository;
+import com.odontosystem.OdontoSystem.repository.PropuestaReprogramacionRepository;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,6 +38,9 @@ import java.util.UUID;
  * Como pide el diseño de la BD: la cita original pasa a REPROGRAMADA (deja de ocupar el horario) ANTES de crear
  * la nueva, que apunta a ella con cita_origen_id y nace en el mismo estado. El pago se mueve a la cita nueva,
  * así las devoluciones y liquidaciones siguen funcionando igual. Si algo falla, la transacción deshace todo.
+ * <p>
+ * Ese movimiento ({@link #mover}) lo usa también {@link PropuestaReprogramacionService} cuando el paciente acepta un
+ * cambio que propuso el odontólogo; ahí no aplican el mínimo de 24 h ni el máximo de reprogramaciones.
  */
 @Service
 @RequiredArgsConstructor
@@ -55,6 +60,7 @@ public class ReprogramacionService {
     private final Clock clock;
     private final ApplicationEventPublisher eventos;
     private final CitaService citaService;
+    private final PropuestaReprogramacionRepository propuestas;
 
     @Transactional
     public CitaResponse reprogramar(UUID pacienteId, UUID citaId, OffsetDateTime nuevoInicio) {
@@ -82,6 +88,23 @@ public class ReprogramacionService {
                     : "Esta cita ya llegó al máximo de " + maximo + " reprogramaciones");
         }
 
+        CitaResponse nueva = mover(original, pacienteId, nuevoInicio, original.getEstado());
+        // Si el odontólogo había propuesto un cambio, el paciente ya resolvió por su cuenta
+        propuestas.findByCitaIdAndEstado(original.getId(), PropuestaReprogramacion.Estado.PENDIENTE).ifPresent(p -> {
+            p.setEstado(PropuestaReprogramacion.Estado.ANULADA);
+            p.setRespondidoEn(OffsetDateTime.now(clock));
+            propuestas.save(p);
+        });
+        return nueva;
+    }
+
+    /**
+     * Mueve una cita pagada a otro turno libre del mismo odontólogo y servicio: la original queda REPROGRAMADA,
+     * nace la nueva (en estadoNueva) y el pago pasa a ella. Las reglas de quién puede y cuándo las revisa quien llama.
+     * actorId: quién hizo el cambio, para la bitácora (el paciente en ambos casos).
+     */
+    CitaResponse mover(Cita original, UUID actorId, OffsetDateTime nuevoInicio, EstadoCita estadoNueva) {
+        UUID pacienteId = original.getPaciente().getId();
         PerfilOdontologo perfil = original.getOdontologo();
         Servicio servicio = disponibilidadService.exigirServicioActivo(perfil.getUsuarioId(),
                 original.getServicio().getId());
@@ -95,7 +118,7 @@ public class ReprogramacionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Otro paciente está reservando ese horario; elige otro");
         }
         try {
-            fijarActor(pacienteId);
+            fijarActor(actorId);
             // 1) La original deja de ocupar su horario (así también se puede mover a un turno que se cruza con ella)
             EstadoCita estadoAnterior = original.getEstado();
             OffsetDateTime inicioAnterior = original.getInicioProgramado();
@@ -111,7 +134,7 @@ public class ReprogramacionService {
             // DEF-06: el paciente no puede quedar con dos citas a la vez (la original ya no cuenta: está REPROGRAMADA)
             citaService.exigirPacienteLibre(pacienteId, inicio, inicio.plusMinutes(servicio.getDuracionMinutos()));
 
-            // 3) La cita nueva, en el mismo estado y apuntando a la original
+            // 3) La cita nueva apunta a la original
             Cita nueva = Cita.builder()
                     .paciente(original.getPaciente())
                     .odontologo(perfil)
@@ -124,7 +147,7 @@ public class ReprogramacionService {
                     .precioServicio(servicio.getPrecioTotal())
                     .montoDepositoRequerido(servicio.getMontoDeposito())
                     .duracionMinutos(servicio.getDuracionMinutos())
-                    .estado(estadoAnterior)
+                    .estado(estadoNueva)
                     .referenciaBloqueo(candado)
                     .build();
             Cita guardada = citaRepository.saveAndFlush(nueva);
@@ -148,12 +171,22 @@ public class ReprogramacionService {
         }
     }
 
-    /** Cuántas veces se reprogramó ya esta cita: se recorre la cadena de cita_origen_id hacia atrás. */
+    /**
+     * Cuántas veces la reprogramó el paciente: se recorre la cadena de cita_origen_id hacia atrás. Un cambio que
+     * propuso el odontólogo y el paciente aceptó no cuenta (no lo decidió el paciente).
+     */
     int reprogramacionesPrevias(Cita cita) {
         int veces = 0;
+        int pasos = 0;
+        UUID actual = cita.getId();
         UUID origen = cita.getCitaOrigenId();
-        while (origen != null && veces < 50) {
-            veces++;
+        while (origen != null && pasos++ < 50) {
+            boolean porPropuesta = actual != null
+                    && propuestas.existsByCitaNuevaIdAndEstado(actual, PropuestaReprogramacion.Estado.ACEPTADA);
+            if (!porPropuesta) {
+                veces++;
+            }
+            actual = origen;
             origen = citaRepository.findById(origen).map(Cita::getCitaOrigenId).orElse(null);
         }
         return veces;

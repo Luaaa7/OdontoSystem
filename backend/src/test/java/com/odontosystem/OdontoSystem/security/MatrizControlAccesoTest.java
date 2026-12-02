@@ -89,11 +89,17 @@ class MatrizControlAccesoTest {
                 fila("POST", "/api/citas/00000000-0000-0000-0000-000000000001/pagar", SIN_SESION, OK, PROHIBIDO),
                 fila("GET", "/api/historias/mias", SIN_SESION, OK, PROHIBIDO),
                 fila("GET", "/api/usuarios/yo/reputacion", SIN_SESION, OK, PROHIBIDO),
+                // Cambio de horario que propuso el odontólogo: lo responde solo el paciente
+                fila("GET", "/api/citas/mias/propuestas", SIN_SESION, OK, PROHIBIDO),
+                fila("POST", "/api/citas/00000000-0000-0000-0000-000000000001/propuesta/aceptar", SIN_SESION, OK, PROHIBIDO),
+                fila("POST", "/api/citas/00000000-0000-0000-0000-000000000001/propuesta/rechazar", SIN_SESION, OK, PROHIBIDO),
                 // Solo odontólogo (el equivalente a la "ruta de administrador" de la consigna)
                 fila("GET", "/api/odontologos/yo/pacientes", SIN_SESION, PROHIBIDO, OK),
                 fila("GET", "/api/pacientes/00000000-0000-0000-0000-000000000001", SIN_SESION, PROHIBIDO, OK),
                 fila("GET", "/api/odontologos/yo/liquidaciones", SIN_SESION, PROHIBIDO, OK),
                 fila("PATCH", "/api/odontologos/yo/citas/00000000-0000-0000-0000-000000000001/confirmar", SIN_SESION, PROHIBIDO, OK),
+                fila("POST", "/api/odontologos/yo/citas/00000000-0000-0000-0000-000000000001/propuesta", SIN_SESION, PROHIBIDO, OK),
+                fila("GET", "/api/odontologos/yo/propuestas", SIN_SESION, PROHIBIDO, OK),
                 fila("POST", "/api/citas/00000000-0000-0000-0000-000000000001/historia", SIN_SESION, PROHIBIDO, OK));
     }
 
