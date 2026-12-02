@@ -17,7 +17,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -29,7 +31,23 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ConstanciaService {
 
-    public record Constancia(String nombreArchivo, byte[] pdf) {}
+    /** El PDF es un arreglo: equals, hashCode y toString comparan y describen su contenido, no la referencia. */
+    public record Constancia(String nombreArchivo, byte[] pdf) {
+        @Override
+        public boolean equals(Object otro) {
+            return otro instanceof Constancia c && Objects.equals(nombreArchivo, c.nombreArchivo) && Arrays.equals(pdf, c.pdf);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hashCode(nombreArchivo) + Arrays.hashCode(pdf);
+        }
+
+        @Override
+        public String toString() {
+            return "Constancia[" + nombreArchivo + ", " + (pdf == null ? 0 : pdf.length) + " bytes]";
+        }
+    }
 
     private final CitaRepository citaRepository;
     private final PagoRepository pagoRepository;
