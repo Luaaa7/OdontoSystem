@@ -320,4 +320,29 @@ class PropuestaReprogramacionServiceTest {
         assertThat(lista.get(0).odontologoId()).isEqualTo(perfil.getUsuarioId());
         assertThat(lista.get(0).servicioId()).isEqualTo(limpieza.getId());
     }
+
+    @Test
+    @DisplayName("El odontólogo ve sus propuestas pendientes solo de citas que siguen esperando el cambio")
+    void pendientesDelOdontologo() {
+        Cita vigente = cita(EstadoCita.CONFIRMADA, a(MIERCOLES, 10));
+        Cita atendida = cita(EstadoCita.COMPLETADA, a(MIERCOLES, 12));
+        PropuestaReprogramacion p1 = pendiente(vigente, a(JUEVES, 9));
+        PropuestaReprogramacion p2 = pendiente(atendida, a(JUEVES, 10));
+        when(propuestas.findByOdontologoIdAndEstadoOrderByVenceEnAsc(perfil.getUsuarioId(), Estado.PENDIENTE))
+                .thenReturn(List.of(p1, p2));
+
+        List<PropuestaResponse> lista = servicio.pendientesDelOdontologo(perfil.getUsuarioId());
+
+        assertThat(lista).extracting(PropuestaResponse::id).containsExactly(p1.getId());
+        assertThat(lista.get(0).paciente()).isEqualTo("Nadia Chávez");
+    }
+
+    @Test
+    @DisplayName("La tarea pide al repositorio las pendientes cuyo plazo ya pasó")
+    void vencidas() {
+        UUID id = UUID.randomUUID();
+        when(propuestas.vencidas(eq(Estado.PENDIENTE), any(OffsetDateTime.class))).thenReturn(List.of(id));
+
+        assertThat(servicio.vencidas()).containsExactly(id);
+    }
 }
