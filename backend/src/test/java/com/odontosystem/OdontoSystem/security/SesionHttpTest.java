@@ -46,6 +46,7 @@ class SesionHttpTest {
 
     static final String SECRETO = "clave-de-prueba-de-al-menos-32-caracteres-para-hs256";
     static final String CORREO = "lucia@correo.pe";
+    static final String CORREO_ELIMINADA = "eliminada@correo.pe";
     static final String RUTA_PRIVADA = "/api/usuarios/yo";
 
     @Autowired
@@ -56,7 +57,7 @@ class SesionHttpTest {
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(contexto).apply(springSecurity()).build();
-        lucia = new UsuarioPrincipal(contexto.getBean(Usuario.class));
+        lucia = new UsuarioPrincipal(contexto.getBean("lucia", Usuario.class));
     }
 
     @Test
@@ -86,6 +87,13 @@ class SesionHttpTest {
     void otraClave() throws Exception {
         String falso = jwt("otra-clave-distinta-de-al-menos-32-caracteres-xx", 15).generateAccessToken(lucia);
         esperar401(conToken(falso));
+    }
+
+    @Test
+    @DisplayName("S-03: una cuenta eliminada o desactivada no entra aunque su token siga vigente")
+    void cuentaDesactivada() throws Exception {
+        UsuarioPrincipal eliminada = new UsuarioPrincipal(contexto.getBean("eliminada", Usuario.class));
+        esperar401(conToken(jwt(SECRETO, 15).generateAccessToken(eliminada)));
     }
 
     @Test
@@ -126,9 +134,16 @@ class SesionHttpTest {
         }
 
         @Bean
-        UsuarioRepository usuarioRepository(Usuario lucia) {
+        Usuario eliminada() {
+            return Usuario.builder().id(UUID.randomUUID()).correo(CORREO_ELIMINADA).rol(RolUsuario.PACIENTE)
+                    .estaActivo(false).build();
+        }
+
+        @Bean
+        UsuarioRepository usuarioRepository() {
             UsuarioRepository repo = mock(UsuarioRepository.class);
-            when(repo.findByCorreo(CORREO)).thenReturn(Optional.of(lucia));
+            when(repo.findByCorreo(CORREO)).thenReturn(Optional.of(lucia()));
+            when(repo.findByCorreo(CORREO_ELIMINADA)).thenReturn(Optional.of(eliminada()));
             return repo;
         }
 
