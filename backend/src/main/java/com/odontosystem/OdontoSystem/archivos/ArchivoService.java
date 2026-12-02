@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
@@ -75,7 +76,23 @@ public class ArchivoService {
 
     public record EnlaceTemporal(String url, OffsetDateTime expiraEn) {}
 
-    record ArchivoValidado(byte[] contenido, Formato formato) {}
+    /** El contenido es un arreglo: equals, hashCode y toString usan los bytes, no la referencia. */
+    record ArchivoValidado(byte[] contenido, Formato formato) {
+        @Override
+        public boolean equals(Object otro) {
+            return otro instanceof ArchivoValidado a && formato == a.formato && Arrays.equals(contenido, a.contenido);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(contenido) + (formato == null ? 0 : formato.hashCode());
+        }
+
+        @Override
+        public String toString() {
+            return "ArchivoValidado[" + formato + ", " + (contenido == null ? 0 : contenido.length) + " bytes]";
+        }
+    }
 
     record Referencia(String tipo, String publicId, String formato) {}
 
