@@ -116,12 +116,23 @@ public class EnviadorPush {
                     || (e.getStatusCode().value() == 400 && cuerpoError.contains("registration token"))) {
                 return Resultado.INVALIDO;
             }
-            log.warn("Firebase rechazó la push ({}): {}", e.getStatusCode().value(), cuerpoError);
+            // En una sola línea: Firebase responde un JSON de varias líneas y Railway muestra cada línea como un
+            // registro aparte, así que en los logs solo se veía «Firebase rechazó la push (400): {» sin el motivo.
+            log.warn("Firebase rechazó la push ({}): {}", e.getStatusCode().value(), enUnaLinea(cuerpoError));
             return Resultado.FALLIDO;
         } catch (Exception e) {
             log.warn("No se pudo enviar la push: {}", e.getMessage());
             return Resultado.FALLIDO;
         }
+    }
+
+    /** Respuesta de error en una sola línea (sin saltos ni espacios repetidos) y con un máximo de 1000 caracteres. */
+    static String enUnaLinea(String texto) {
+        if (texto == null) {
+            return "";
+        }
+        String linea = texto.replaceAll("\\s+", " ").strip();
+        return linea.length() > 1000 ? linea.substring(0, 1000) + "…" : linea;
     }
 
     /** Token de acceso de Google para FCM; se pide de nuevo 1 minuto antes de que venza. */

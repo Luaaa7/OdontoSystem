@@ -89,4 +89,14 @@ class EnviadorPushTest {
 
         assertThat(push.enviar("tok-viejo", "T", "C", Map.of())).isEqualTo(Resultado.INVALIDO);
     }
+
+    @Test
+    void elErrorDeFirebaseSeEscribeEnUnaSolaLinea() {
+        String cuerpo = "{\n  \"error\": {\n    \"code\": 400,\n    \"status\": \"INVALID_ARGUMENT\"\n  }\n}";
+
+        assertThat(EnviadorPush.enUnaLinea(cuerpo))
+                .isEqualTo("{ \"error\": { \"code\": 400, \"status\": \"INVALID_ARGUMENT\" } }");
+        assertThat(EnviadorPush.enUnaLinea(null)).isEmpty();
+        assertThat(EnviadorPush.enUnaLinea("x".repeat(5000))).hasSize(1001);
+    }
 }
