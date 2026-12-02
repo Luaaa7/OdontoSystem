@@ -4,11 +4,13 @@ import com.odontosystem.OdontoSystem.citas.CitaDtos.Turno;
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
 import com.odontosystem.OdontoSystem.entity.PerfilOdontologo;
+import com.odontosystem.OdontoSystem.entity.PropuestaReprogramacion;
 import com.odontosystem.OdontoSystem.entity.RolUsuario;
 import com.odontosystem.OdontoSystem.entity.Servicio;
 import com.odontosystem.OdontoSystem.entity.Usuario;
 import com.odontosystem.OdontoSystem.repository.CitaRepository;
 import com.odontosystem.OdontoSystem.repository.PagoRepository;
+import com.odontosystem.OdontoSystem.repository.PropuestaReprogramacionRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -63,6 +65,7 @@ class ReprogramacionServiceTest {
     @Mock private ParametrosSistema parametros;
     @Mock(answer = Answers.RETURNS_DEEP_STUBS) private EntityManager entityManager;
     @Mock private ApplicationEventPublisher eventos;
+    @Mock private PropuestaReprogramacionRepository propuestas;
 
     private ReprogramacionService servicio;
     private Usuario paciente;
@@ -73,7 +76,7 @@ class ReprogramacionServiceTest {
     void setUp() {
         Clock reloj = Clock.fixed(Instant.parse("2026-10-19T13:00:00Z"), ZoneOffset.UTC);
         servicio = new ReprogramacionService(citaRepository, pagoRepository, disponibilidadService, bloqueoReservas,
-                parametros, entityManager, reloj, eventos, mock(CitaService.class));
+                parametros, entityManager, reloj, eventos, mock(CitaService.class), propuestas);
         paciente = Usuario.builder().id(UUID.randomUUID()).nombreCompleto("Luis Paredes").rol(RolUsuario.PACIENTE).build();
         UUID odontologoId = UUID.randomUUID();
         perfil = PerfilOdontologo.builder().usuarioId(odontologoId).zonaHoraria("America/Lima")
@@ -256,5 +259,35 @@ class ReprogramacionServiceTest {
         assertThatThrownBy(() -> servicio.reprogramar(paciente.getId(), original.getId(), a(JUEVES, 15)))
                 .satisfies(e -> assertThat(estado(e)).isEqualTo(409));
         assertThat(original.getEstado()).isEqualTo(EstadoCita.CONFIRMADA);
+    }
+
+    @Test
+    @DisplayName("Un cambio que propuso el odontólogo y el paciente aceptó no cuenta como su reprogramación (máximo 1)")
+    void laPropuestaAceptadaNoCuenta() {
+        Cita primera = cita(EstadoCita.REPROGRAMADA, a(MIERCOLES, 9), null);
+        Cita movidaPorPropuesta = cita(EstadoCita.CONFIRMADA, a(MIERCOLES, 10), primera.getId());
+        when(propuestas.existsByCitaNuevaIdAndEstado(movidaPorPropuesta.getId(), PropuestaReprogramacion.Estado.ACEPTADA))
+                .thenReturn(true);
+        libre(a(JUEVES, 15));
+
+        servicio.reprogramar(paciente.getId(), movidaPorPropuesta.getId(), a(JUEVES, 15));
+
+        assertThat(movidaPorPropuesta.getEstado()).isEqualTo(EstadoCita.REPROGRAMADA);
+    }
+
+    @Test
+    @DisplayName("Si el paciente reprograma por su cuenta, la propuesta pendiente del odontólogo queda ANULADA")
+    void anulaLaPropuestaPendiente() {
+        Cita original = cita(EstadoCita.CONFIRMADA, a(MIERCOLES, 10), null);
+        PropuestaReprogramacion pendiente = PropuestaReprogramacion.builder().citaId(original.getId())
+                .estado(PropuestaReprogramacion.Estado.PENDIENTE).build();
+        when(propuestas.findByCitaIdAndEstado(original.getId(), PropuestaReprogramacion.Estado.PENDIENTE))
+                .thenReturn(Optional.of(pendiente));
+        libre(a(JUEVES, 15));
+
+        servicio.reprogramar(paciente.getId(), original.getId(), a(JUEVES, 15));
+
+        assertThat(pendiente.getEstado()).isEqualTo(PropuestaReprogramacion.Estado.ANULADA);
+        verify(propuestas).save(pendiente);
     }
 }

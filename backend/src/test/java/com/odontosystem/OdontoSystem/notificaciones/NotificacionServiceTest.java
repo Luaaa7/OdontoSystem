@@ -475,6 +475,27 @@ class NotificacionServiceTest {
         }
 
         @Test
+        @DisplayName("Propuesta de cambio: el paciente recibe los horarios, el mensaje, el plazo y una push propia")
+        void avisoDePropuestaDeCambio() {
+                Cita cita = cita(EstadoCita.CONFIRMADA, AHORA.plusDays(2));
+                when(citas.conDetalle(cita.getId())).thenReturn(Optional.of(cita));
+
+                servicio.avisarPropuestaDeCambio(new com.odontosystem.OdontoSystem.citas.PropuestaReprogramacionCreada(
+                                cita.getId(), java.util.List.of(AHORA.plusDays(3), AHORA.plusDays(4)),
+                                "Tuve una emergencia", AHORA.plusDays(2).minusHours(2)));
+
+                ArgumentCaptor<String> asunto = ArgumentCaptor.forClass(String.class);
+                ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+                verify(enviador).enviar(eq("lucia@correo.pe"), any(), asunto.capture(), html.capture());
+                assertThat(asunto.getValue()).startsWith("Tu odontólogo propone cambiar tu cita del martes 13 de octubre");
+                assertThat(html.getValue()).contains("miércoles 14 de octubre").contains("jueves 15 de octubre")
+                                .contains("Tuve una emergencia").contains("Tienes hasta")
+                                .contains("devolución completa");
+                verify(push).enviarAUsuario(eq(cita.getPaciente().getId()), eq("Tu odontólogo propone otro horario"),
+                                anyString(), any());
+        }
+
+        @Test
         @DisplayName("Reprogramación pendiente de confirmar: al paciente le dice que el odontólogo debe confirmarla")
         void avisoDeReprogramacionPendiente() {
                 Cita nueva = cita(EstadoCita.PENDIENTE_CONFIRMACION, AHORA.plusDays(3));

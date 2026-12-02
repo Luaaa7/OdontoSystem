@@ -13,6 +13,7 @@ Hay dos tipos: las de **GitHub Actions** (un `cron` en el workflow, corre en los
 |---|---|---|---|
 | Respaldo de la base | `.github/workflows/backup-db.yml` | Domingos 03:17 | Copia completa, cifrada y con prueba de restauración (ver sección 2) |
 | `TareasCitas` | backend | Cada 1 min | Cancela las reservas que no pagaron el depósito en 15 minutos y libera el turno |
+| `TareasCitas.vencerPropuestas` | backend | Cada 5 min | Cancela con devolución completa las citas cuyo cambio de horario (propuesto por el odontólogo) el paciente no respondió hasta 2 h antes |
 | `TareasRecordatorios` | backend | Cada 5 min y cada 1 min | Programa los recordatorios de las citas confirmadas y envía los que ya llegaron a su hora |
 | `TareasAsistencia` | backend | Todos los días 06:30 | Pregunta «¿atiendes hoy?» a los odontólogos con citas sin confirmar |
 | `TareasReembolsos` | backend | Cada 30 min | Reintenta en Mercado Pago las devoluciones que quedaron pendientes |
