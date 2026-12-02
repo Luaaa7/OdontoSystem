@@ -144,7 +144,9 @@ public class EnviadorPush {
         String jwt = Jwts.builder()
                 .issuer(correoCuenta)
                 .claim("scope", ALCANCE)
-                .audience().add(urlToken).and()
+                // Google exige "aud" como texto. Con add() JJWT lo escribe como lista (["…"]) y Google responde
+                // 400 invalid_grant "Failed audience check", así que ninguna push salía.
+                .audience().single(urlToken)
                 .issuedAt(Date.from(ahora))
                 .expiration(Date.from(ahora.plusSeconds(3600)))
                 .signWith(llave, Jwts.SIG.RS256)

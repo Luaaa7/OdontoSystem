@@ -6,9 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.time.Clock;
@@ -16,6 +19,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -72,6 +76,35 @@ class EnviadorPushTest {
         assertThat(push.enviar("tok-1", "Recordatorio", "Tu cita es mañana", Map.of("tipo", "RECORDATORIO_CITA")))
                 .isEqualTo(Resultado.ENVIADO); // reutiliza el token de acceso
         servidor.verify();
+    }
+
+    @Test
+    @DisplayName("El JWT que se manda a Google lleva el destinatario (aud) como texto, no como lista")
+    void audienciaComoTexto() throws Exception {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer servidor = MockRestServiceServer.bindTo(builder).build();
+        EnviadorPush push = new EnviadorPush(cuentaDePrueba(), RELOJ, builder);
+        AtomicReference<String> contenido = new AtomicReference<>();
+
+        servidor.expect(requestTo("https://oauth2.googleapis.com/token"))
+                .andExpect(peticion -> contenido.set(contenidoDelJwt(((MockClientHttpRequest) peticion).getBodyAsString())))
+                .andRespond(withSuccess("{\"access_token\":\"ya29.prueba\",\"expires_in\":3600}", MediaType.APPLICATION_JSON));
+        servidor.expect(requestTo("https://fcm.googleapis.com/v1/projects/odontosystem-test/messages:send"))
+                .andRespond(withSuccess("{\"name\":\"projects/x/messages/1\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(push.enviar("tok-1", "T", "C", Map.of())).isEqualTo(Resultado.ENVIADO);
+        assertThat(contenido.get()).contains("\"aud\":\"https://oauth2.googleapis.com/token\"");
+    }
+
+    /** Parte central (claims) del JWT que va en el campo assertion del formulario. */
+    private static String contenidoDelJwt(String formulario) {
+        for (String campo : formulario.split("&")) {
+            if (campo.startsWith("assertion=")) {
+                String jwt = URLDecoder.decode(campo.substring("assertion=".length()), StandardCharsets.UTF_8);
+                return new String(Base64.getUrlDecoder().decode(jwt.split("\\.")[1]), StandardCharsets.UTF_8);
+            }
+        }
+        return "";
     }
 
     @Test
