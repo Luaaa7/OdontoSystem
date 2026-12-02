@@ -102,9 +102,22 @@ public class EnviadorPush {
                 "notification", Map.of("title", titulo, "body", cuerpo),
                 "data", datos == null ? Map.of() : datos,
                 "android", Map.of("priority", "high")));
+        // Primero el permiso de Google (token de acceso) y aparte el envío a Firebase: así el log dice cuál de
+        // los dos falló (antes los dos salían como «Firebase rechazó la push» y despistaba).
+        String acceso;
+        try {
+            acceso = tokenDeAcceso();
+        } catch (RestClientResponseException e) {
+            log.warn("Google rechazó el permiso para push ({}): {}", e.getStatusCode().value(),
+                    enUnaLinea(e.getResponseBodyAsString()));
+            return Resultado.FALLIDO;
+        } catch (Exception e) {
+            log.warn("No se pudo pedir el permiso para push: {}", e.getMessage());
+            return Resultado.FALLIDO;
+        }
         try {
             http.post().uri("https://fcm.googleapis.com/v1/projects/{p}/messages:send", proyecto)
-                    .header("Authorization", "Bearer " + tokenDeAcceso())
+                    .header("Authorization", "Bearer " + acceso)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(JSON.writeValueAsString(mensaje))
                     .retrieve()

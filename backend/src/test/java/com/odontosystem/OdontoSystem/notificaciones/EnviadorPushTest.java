@@ -10,6 +10,7 @@ import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -94,6 +96,35 @@ class EnviadorPushTest {
 
         assertThat(push.enviar("tok-1", "T", "C", Map.of())).isEqualTo(Resultado.ENVIADO);
         assertThat(contenido.get()).contains("\"aud\":\"https://oauth2.googleapis.com/token\"");
+    }
+
+    @Test
+    @DisplayName("Si Google niega el permiso, no se intenta el envío a Firebase y el resultado es FALLIDO")
+    void permisoRechazado() throws Exception {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer servidor = MockRestServiceServer.bindTo(builder).build();
+        EnviadorPush push = new EnviadorPush(cuentaDePrueba(), RELOJ, builder);
+
+        servidor.expect(requestTo("https://oauth2.googleapis.com/token"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"invalid_grant\",\"error_description\":\"Invalid JWT\"}"));
+
+        assertThat(push.enviar("tok-1", "T", "C", Map.of())).isEqualTo(Resultado.FALLIDO);
+        servidor.verify(); // solo se llamó al permiso, nunca a messages:send
+    }
+
+    @Test
+    @DisplayName("Si no se puede pedir el permiso (sin red), tampoco se intenta el envío: FALLIDO")
+    void permisoSinRed() throws Exception {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer servidor = MockRestServiceServer.bindTo(builder).build();
+        EnviadorPush push = new EnviadorPush(cuentaDePrueba(), RELOJ, builder);
+
+        servidor.expect(requestTo("https://oauth2.googleapis.com/token"))
+                .andRespond(withException(new SocketTimeoutException("sin red")));
+
+        assertThat(push.enviar("tok-1", "T", "C", Map.of())).isEqualTo(Resultado.FALLIDO);
+        servidor.verify();
     }
 
     /** Parte central (claims) del JWT que va en el campo assertion del formulario. */
