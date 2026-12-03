@@ -29,6 +29,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -144,7 +145,7 @@ public class CitaService {
 
     @Transactional(readOnly = true)
     public List<CitaResponse> misCitas(UUID pacienteId) {
-        return citaRepository.delPaciente(pacienteId).stream().map(this::aRespuesta).toList();
+        return aRespuestas(citaRepository.delPaciente(pacienteId));
     }
 
     @Transactional(readOnly = true)
@@ -152,7 +153,7 @@ public class CitaService {
         if (!hasta.isAfter(desde) || Duration.between(desde, hasta).toDays() > 62) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El rango de la agenda debe ser de 1 a 62 días");
         }
-        return citaRepository.agenda(odontologoId, desde, hasta).stream().map(this::aRespuesta).toList();
+        return aRespuestas(citaRepository.agenda(odontologoId, desde, hasta));
     }
 
     /** Solo la ven el paciente y el odontólogo de la cita; para cualquier otro, 404. */
@@ -307,6 +308,24 @@ public class CitaService {
     }
 
     CitaResponse aRespuesta(Cita c) {
+        return aRespuesta(c, cambioPorPropuesta(c));
+    }
+
+    /**
+     * Para listas: averigua en UNA consulta cuáles nacieron de una propuesta aceptada. Antes era una consulta por cita
+     * reprogramada y «Mis citas» llegó a tardar 2,5 s con unas cuantas (cada consulta cruza de US East a São Paulo).
+     */
+    private List<CitaResponse> aRespuestas(List<Cita> citas) {
+        List<UUID> conOrigen = citas.stream()
+                .filter(c -> c.getCitaOrigenId() != null && c.getId() != null)
+                .map(Cita::getId)
+                .toList();
+        Set<UUID> porPropuesta = conOrigen.isEmpty() ? Set.of()
+                : new HashSet<>(propuestas.citasNuevasConEstado(conOrigen, PropuestaReprogramacion.Estado.ACEPTADA));
+        return citas.stream().map(c -> aRespuesta(c, porPropuesta.contains(c.getId()))).toList();
+    }
+
+    private CitaResponse aRespuesta(Cita c, boolean cambioPorPropuesta) {
         PerfilOdontologo o = c.getOdontologo();
         Usuario p = c.getPaciente();
         OffsetDateTime pagarAntesDe = c.getEstado() == EstadoCita.PENDIENTE_PAGO && c.getCreadoEn() != null
@@ -317,7 +336,7 @@ public class CitaService {
                         o.getDireccionConsultorio(), o.getDistritoConsultorio()),
                 new PacienteResumen(p.getId(), p.getNombreCompleto(), p.getTelefono(), p.getCorreo()),
                 new ServicioResumen(c.getServicio().getId(), c.getServicio().getTitulo()),
-                c.getMotivoCancelacion(), c.getCreadoEn(), c.getCitaOrigenId(), cambioPorPropuesta(c));
+                c.getMotivoCancelacion(), c.getCreadoEn(), c.getCitaOrigenId(), cambioPorPropuesta);
     }
 
     /** Solo se consulta en las citas que nacieron de un cambio (las demás no pueden venir de una propuesta). */
