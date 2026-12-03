@@ -28,6 +28,7 @@ public class EnviadorBrevo implements EnviadorCorreo {
             throw new IllegalStateException("CORREO_PROVEEDOR=brevo necesita BREVO_API_KEY y CORREO_REMITENTE");
         }
         this.cliente = RestClient.builder()
+                .requestFactory(TiemposHttp.fabrica())
                 .baseUrl("https://api.brevo.com/v3")
                 .defaultHeader("api-key", apiKey)
                 .build();

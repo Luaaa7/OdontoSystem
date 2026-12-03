@@ -32,6 +32,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -92,6 +93,7 @@ class NotificacionServiceTest {
                 servicio = new NotificacionService(recordatorios, registros, citas, enviador,
                                 new PlantillasCorreo(motor),
                                 RELOJ, transacciones, push, bandeja);
+                servicio.esperaEntreIntentos(Duration.ZERO); // sin esperas reales entre reintentos
                 when(enviador.activo()).thenReturn(true);
         }
 
@@ -214,6 +216,63 @@ class NotificacionServiceTest {
                 verify(registros).save(registro.capture());
                 assertThat(registro.getValue().getEstado()).isEqualTo(EstadoNotificacion.FALLIDA);
                 assertThat(registro.getValue().getDetalle()).isEqualTo("sin red");
+        }
+
+        @Test
+        @DisplayName("Un corte momentáneo (503) se reintenta en el momento y el recordatorio sí sale")
+        void reintentaErrorTemporal() {
+                RecordatorioCita r = pendiente(cita(EstadoCita.CONFIRMADA, AHORA.plusHours(2)), AHORA);
+                servicio.esperaEntreIntentos(Duration.ofMillis(1)); // también pasa por la espera real
+                doThrow(new org.springframework.web.client.HttpServerErrorException(
+                                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE))
+                                .doNothing()
+                                .when(enviador).enviar(anyString(), anyString(), anyString(), anyString());
+
+                assertThat(servicio.enviarPendientes()).isEqualTo(1);
+
+                verify(enviador, times(2)).enviar(anyString(), anyString(), anyString(), anyString());
+                verify(recordatorios, never()).cambiarEstadoSi(eq(r.getId()), eq(EstadoNotificacion.ENVIADA),
+                                eq(EstadoNotificacion.FALLIDA), isNull());
+        }
+
+        @Test
+        @DisplayName("Si el error temporal sigue, se intenta 3 veces en total y queda FALLIDA")
+        void agotaLosIntentos() {
+                RecordatorioCita r = pendiente(cita(EstadoCita.CONFIRMADA, AHORA.plusHours(2)), AHORA);
+                doThrow(new IllegalStateException("sin red")).when(enviador).enviar(anyString(), anyString(),
+                                anyString(), anyString());
+
+                assertThat(servicio.enviarPendientes()).isZero();
+
+                verify(enviador, times(NotificacionService.INTENTOS_CORREO))
+                                .enviar(anyString(), anyString(), anyString(), anyString());
+                verify(recordatorios).cambiarEstadoSi(eq(r.getId()), eq(EstadoNotificacion.ENVIADA),
+                                eq(EstadoNotificacion.FALLIDA), isNull());
+        }
+
+        @Test
+        @DisplayName("Un 400 (correo inválido) no se reintenta: fallaría igual")
+        void noReintentaErrorDelCliente() {
+                pendiente(cita(EstadoCita.CONFIRMADA, AHORA.plusHours(2)), AHORA);
+                doThrow(new org.springframework.web.client.HttpClientErrorException(
+                                org.springframework.http.HttpStatus.BAD_REQUEST))
+                                .when(enviador).enviar(anyString(), anyString(), anyString(), anyString());
+
+                assertThat(servicio.enviarPendientes()).isZero();
+
+                verify(enviador, times(1)).enviar(anyString(), anyString(), anyString(), anyString());
+        }
+
+        @Test
+        @DisplayName("Qué errores son temporales: red y 5xx sí, 429 sí, 4xx no")
+        void erroresTemporales() {
+                assertThat(NotificacionService.esTemporal(new IllegalStateException("sin red"))).isTrue();
+                assertThat(NotificacionService.esTemporal(new org.springframework.web.client.HttpServerErrorException(
+                                org.springframework.http.HttpStatus.BAD_GATEWAY))).isTrue();
+                assertThat(NotificacionService.esTemporal(new org.springframework.web.client.HttpClientErrorException(
+                                org.springframework.http.HttpStatus.TOO_MANY_REQUESTS))).isTrue();
+                assertThat(NotificacionService.esTemporal(new org.springframework.web.client.HttpClientErrorException(
+                                org.springframework.http.HttpStatus.UNAUTHORIZED))).isFalse();
         }
 
         @Test
