@@ -188,13 +188,13 @@ class BaseDeDatosIntegracionTest {
     // ------------------------------------------------------------------ pruebas
 
     @Test
-    @DisplayName("Las 15 migraciones se aplican desde cero y Hibernate valida todas las entidades contra el esquema")
+    @DisplayName("Las 16 migraciones se aplican desde cero y Hibernate valida todas las entidades contra el esquema")
     void migraciones() {
         Integer ultima = jdbc.queryForObject(
                 "SELECT max(version::int) FROM flyway_schema_history WHERE type = 'SQL' AND success", Integer.class);
         Integer fallidas = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class);
-        assertThat(ultima).isEqualTo(15);
+        assertThat(ultima).isEqualTo(16);
         assertThat(fallidas).isZero();
         // Si alguna entidad no coincidiera con la tabla (ddl-auto=validate), el contexto ni siquiera arrancaría.
     }

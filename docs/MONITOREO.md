@@ -124,6 +124,7 @@ Una sola pantalla en el portal web que junta lo más importante, para revisar en
 | Disponibilidad | API y web: arriba o caída, % en línea de 24 h / 7 días / 30 días, respuesta promedio y última caída | API de UptimeRobot (llave de solo lectura, guardada 60 s) |
 | Uso del sistema | Citas de hoy, próximas, odontólogos verificados y pacientes | Base de datos |
 | Versión | Commit de GitHub publicado y desde cuándo está en línea | Variables de Railway (`RAILWAY_GIT_*`) |
+| Web y app | Velocidad de la web (LCP, INP, CLS), páginas más visitadas, errores de JavaScript de la web y de la app («App Android») y cuántos celulares tienen cada versión de la app | `POST /api/public/telemetria`, que mandan la web y la app (tablas `web_vitals`, `errores_web`, `app_versiones`) |
 
 Mismos umbrales que Grafana: p95 ≥ 1 s alerta y ≥ 2 s crítico; 5xx ≥ 1 % alerta y ≥ 5 % crítico. Redis caído es alerta,
 no caída: la app sigue y la reserva se apoya solo en la base.
@@ -135,6 +136,8 @@ reciben 401. En el navegador la credencial vive solo en la pestaña (`sessionSto
 
 **Configuración:** en Railway → Variables, `UPTIMEROBOT_API_KEY` = llave de solo lectura
 (UptimeRobot → Integrations & API → Read-Only API Key). Sin ella, el panel funciona y solo omite la disponibilidad.
+`APP_VERSION_ACTUAL` = versión de la app publicada en GitHub Releases (por ejemplo `1.6`); sin ella, el panel toma como
+actual la más alta que informan los celulares.
 
 Código: paquete [`estado`](../backend/src/main/java/com/odontosystem/OdontoSystem/estado) del backend (con pruebas en
 `src/test/.../estado`) y `src/routes/estado.tsx` del portal web.
