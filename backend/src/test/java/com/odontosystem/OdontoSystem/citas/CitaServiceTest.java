@@ -49,6 +49,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Reloj fijo: lunes 19/10/2026, 08:00 en Lima. */
@@ -322,13 +323,25 @@ class CitaServiceTest {
         Cita porElPaciente = cita(EstadoCita.CONFIRMADA, manana.plusDays(2));
         porElPaciente.setCitaOrigenId(UUID.randomUUID());
         when(citaRepository.delPaciente(paciente.getId())).thenReturn(List.of(original, porPropuesta, porElPaciente));
-        when(propuestas.existsByCitaNuevaIdAndEstado(porPropuesta.getId(), PropuestaReprogramacion.Estado.ACEPTADA))
-                .thenReturn(true);
+        when(propuestas.citasNuevasConEstado(List.of(porPropuesta.getId(), porElPaciente.getId()),
+                PropuestaReprogramacion.Estado.ACEPTADA)).thenReturn(List.of(porPropuesta.getId()));
 
         List<CitaResponse> citas = servicio.misCitas(paciente.getId());
 
         assertThat(citas).extracting(CitaResponse::cambioPorPropuesta).containsExactly(false, true, false);
-        // La original no nació de un cambio: ni se consulta
-        verify(propuestas, never()).existsByCitaNuevaIdAndEstado(original.getId(), PropuestaReprogramacion.Estado.ACEPTADA);
+        // Una sola consulta para toda la lista, solo con las citas que nacieron de un cambio
+        verify(propuestas).citasNuevasConEstado(List.of(porPropuesta.getId(), porElPaciente.getId()),
+                PropuestaReprogramacion.Estado.ACEPTADA);
+        verify(propuestas, never()).existsByCitaNuevaIdAndEstado(any(), any());
+    }
+
+    @Test
+    @DisplayName("Mis citas sin ninguna reprogramada: no consulta propuestas")
+    void sinReprogramadasNoConsulta() {
+        OffsetDateTime manana = OffsetDateTime.now(Clock.fixed(Instant.parse("2026-10-20T15:00:00Z"), ZoneOffset.UTC));
+        when(citaRepository.delPaciente(paciente.getId())).thenReturn(List.of(cita(EstadoCita.CONFIRMADA, manana)));
+
+        assertThat(servicio.misCitas(paciente.getId())).extracting(CitaResponse::cambioPorPropuesta).containsExactly(false);
+        verifyNoInteractions(propuestas);
     }
 }
