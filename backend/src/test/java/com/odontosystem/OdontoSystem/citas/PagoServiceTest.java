@@ -96,7 +96,7 @@ class PagoServiceTest {
     @DisplayName("Pago OK: aviso firmado y PROCESADO, pago VERIFICADO y cita CONFIRMADA")
     void pagoConfirmaLaCita() {
         Cita cita = cita(EstadoCita.PENDIENTE_PAGO, 5);
-        when(citaRepository.findById(cita.getId())).thenReturn(Optional.of(cita));
+        when(citaRepository.bloquear(cita.getId())).thenReturn(Optional.of(cita));
         guardadosDevuelvenLoMismo();
         when(citaService.cambiarEstado(eq(cita), eq(paciente.getId()), eq(EstadoCita.CONFIRMADA), isNull()))
                 .thenReturn(mock(CitaResponse.class));
@@ -114,6 +114,9 @@ class PagoServiceTest {
         ArgumentCaptor<Pago> pago = ArgumentCaptor.forClass(Pago.class);
         verify(pagoRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(pago.capture());
         assertThat(pago.getValue().getPasarelaPago()).isEqualTo(PasarelaPago.SIMULADA);
+        // La cita se lee con bloqueo: la tarea que vence reservas no puede cancelarla mientras se cobra
+        verify(citaRepository).bloquear(cita.getId());
+        verify(citaRepository, never()).findById(any());
     }
 
     @Test
@@ -130,7 +133,7 @@ class PagoServiceTest {
     void confirmacionManual() {
         perfil.setRequiereConfirmacionManual(true);
         Cita cita = cita(EstadoCita.PENDIENTE_PAGO, 1);
-        when(citaRepository.findById(cita.getId())).thenReturn(Optional.of(cita));
+        when(citaRepository.bloquear(cita.getId())).thenReturn(Optional.of(cita));
         guardadosDevuelvenLoMismo();
         when(citaService.cambiarEstado(any(), any(), eq(EstadoCita.PENDIENTE_CONFIRMACION), isNull()))
                 .thenReturn(mock(CitaResponse.class));
@@ -144,12 +147,12 @@ class PagoServiceTest {
     @DisplayName("Cita ya pagada o con el plazo vencido → 409; cita de otro paciente → 404")
     void validaciones() {
         Cita confirmada = cita(EstadoCita.CONFIRMADA, 1);
-        when(citaRepository.findById(confirmada.getId())).thenReturn(Optional.of(confirmada));
+        when(citaRepository.bloquear(confirmada.getId())).thenReturn(Optional.of(confirmada));
         assertThatThrownBy(() -> servicio.pagarDeposito(paciente.getId(), confirmada.getId(), MetodoPago.YAPE))
                 .satisfies(e -> assertThat(estado(e)).isEqualTo(409));
 
         Cita vencida = cita(EstadoCita.PENDIENTE_PAGO, 20);
-        when(citaRepository.findById(vencida.getId())).thenReturn(Optional.of(vencida));
+        when(citaRepository.bloquear(vencida.getId())).thenReturn(Optional.of(vencida));
         assertThatThrownBy(() -> servicio.pagarDeposito(paciente.getId(), vencida.getId(), MetodoPago.YAPE))
                 .satisfies(e -> assertThat(estado(e)).isEqualTo(409));
 

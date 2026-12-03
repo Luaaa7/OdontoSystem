@@ -82,7 +82,7 @@ class PagoServiceMercadoPagoTest {
                 .creadoEn(OffsetDateTime.now(reloj).minusMinutes(3)).build();
 
         when(mp.configurada()).thenReturn(true);
-        when(citaRepository.findById(cita.getId())).thenReturn(Optional.of(cita));
+        when(citaRepository.bloquear(cita.getId())).thenReturn(Optional.of(cita));
         when(pagoRepository.findFirstByCita_IdAndEstado(any(), any())).thenReturn(Optional.empty());
         when(pagoRepository.saveAndFlush(any(Pago.class))).thenAnswer(inv -> {
             Pago p = inv.getArgument(0);
@@ -204,6 +204,7 @@ class PagoServiceMercadoPagoTest {
 
         assertThat(servicio.procesarAvisoMercadoPago(aviso(ORDEN), null)).isEqualTo(ResultadoAviso.CONFIRMADO);
 
+        verify(citaRepository).bloquear(cita.getId()); // la cita se lee con bloqueo antes de confirmarla
         assertThat(intento.getPago().getEstado()).isEqualTo(EstadoPago.VERIFICADO);
         assertThat(intento.getEstado()).isEqualTo(EstadoIntentoPago.APROBADO);
         verify(citaService).cambiarEstado(cita, paciente.getId(), EstadoCita.CONFIRMADA, null);
