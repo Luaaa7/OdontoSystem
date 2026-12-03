@@ -323,7 +323,8 @@ public class PagoService {
         }
 
         confirmarOrden(pago, intento, orden, eventoId, accion, ahora);
-        Cita cita = pago.getCita();
+        // Se lee con bloqueo para no cruzarse con la tarea que vence las reservas sin pagar
+        Cita cita = citaRepository.bloquear(pago.getCita().getId()).orElse(pago.getCita());
         if (cita.getEstado() == EstadoCita.PENDIENTE_PAGO) {
             marcarPagado(pago, ordenId, ahora);
             return ResultadoAviso.CONFIRMADO;
@@ -352,7 +353,9 @@ public class PagoService {
     // ==================================================================
 
     private Cita citaPendienteDePago(UUID pacienteId, UUID citaId) {
-        Cita cita = citaRepository.findById(citaId)
+        // Con bloqueo: si el pago empieza en los últimos segundos del plazo, la tarea que vence las reservas no puede
+        // cancelar la cita mientras se espera a Mercado Pago (antes podía cancelarla y el cobro igual salía).
+        Cita cita = citaRepository.bloquear(citaId)
                 .filter(c -> c.getPaciente().getId().equals(pacienteId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cita no encontrada"));
         if (cita.getEstado() != EstadoCita.PENDIENTE_PAGO) {

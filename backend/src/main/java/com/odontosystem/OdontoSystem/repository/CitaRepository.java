@@ -2,8 +2,12 @@ package com.odontosystem.OdontoSystem.repository;
 
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
@@ -78,7 +82,22 @@ public interface CitaRepository extends JpaRepository<Cita, UUID> {
             + "and not exists (select r.id from ReporteAusencia r where r.cita = c)")
     List<Cita> terminadasSinReporte(@Param("estado") EstadoCita estado, @Param("limite") OffsetDateTime limite);
 
+    /**
+     * Reservas sin pagar cuyo plazo venció, bloqueadas (FOR UPDATE) hasta el fin de la transacción. SKIP LOCKED: se
+     * salta las que un paciente está pagando en este momento (su fila ya está bloqueada por {@link #bloquear}); si el
+     * pago sale, en el siguiente minuto ya no está PENDIENTE_PAGO y si no, se vence entonces.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")) // -2 = SKIP LOCKED
     List<Cita> findByEstadoAndCreadoEnBefore(EstadoCita estado, OffsetDateTime limite);
+
+    /**
+     * Lee la cita y la bloquea (SELECT ... FOR UPDATE) hasta el fin de la transacción: mientras se cobra el depósito,
+     * la tarea que vence las reservas no puede cancelarla y nadie más puede cambiar su estado.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from Cita c where c.id = :id")
+    Optional<Cita> bloquear(@Param("id") UUID id);
 
     /** Todas las citas de un odontólogo con su paciente (lista "Mis pacientes"). */
     @Query("select c from Cita c join fetch c.paciente where c.odontologo.usuarioId = :odontologoId")
