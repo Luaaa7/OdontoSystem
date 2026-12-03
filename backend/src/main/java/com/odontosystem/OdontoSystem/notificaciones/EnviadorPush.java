@@ -55,7 +55,7 @@ public class EnviadorPush {
 
     @Autowired
     public EnviadorPush(@Value("${app.push.firebase-credenciales:}") String credenciales, Clock clock) {
-        this(credenciales, clock, RestClient.builder());
+        this(credenciales, clock, RestClient.builder().requestFactory(TiemposHttp.fabrica()));
     }
 
     EnviadorPush(String credenciales, Clock clock, RestClient.Builder builder) {

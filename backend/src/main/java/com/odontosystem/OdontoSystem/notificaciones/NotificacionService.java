@@ -21,6 +21,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClientResponseException;
 
 
 import java.math.BigDecimal;
@@ -81,6 +82,12 @@ public class NotificacionService {
     private final TransactionTemplate transaccion;
     private final PushService push;
     private final BandejaNotificaciones bandeja;
+    /** Espera antes del 2.º intento; antes del 3.º, el doble. En las pruebas es 0. */
+    private Duration esperaEntreIntentos = ESPERA_ENTRE_INTENTOS;
+
+    /** Intentos por correo ante un error temporal (red, 5xx, 429). Un 4xx no se reintenta: fallaría igual. */
+    static final int INTENTOS_CORREO = 3;
+    static final Duration ESPERA_ENTRE_INTENTOS = Duration.ofSeconds(2);
 
     public NotificacionService(RecordatorioCitaRepository recordatorioRepository,
             RegistroNotificacionRepository registroRepository,
@@ -409,7 +416,7 @@ public class NotificacionService {
     private boolean enviar(Correo correo) {
         String falla = null;
         try {
-            enviador.enviar(correo.para(), correo.nombre(), correo.asunto(), correo.html());
+            enviarConReintentos(correo);
         } catch (RuntimeException e) {
             log.warn("No se pudo enviar el correo \"{}\" a {}: {}", correo.asunto(), correo.para(), e.getMessage());
             falla = detalleDeFalla(e);
@@ -419,6 +426,53 @@ public class NotificacionService {
         guardarEnBandeja(correo);
         avisarPorPush(correo);
         return ok;
+    }
+
+    /**
+     * Un corte de red o un error momentáneo del proveedor no debería perder el correo: se reintenta en el momento,
+     * hasta INTENTOS_CORREO veces (esperando 2 s y luego 4 s). Si el error no es temporal o se acaban los intentos,
+     * se lanza el último error y el correo queda FALLIDO como antes.
+     */
+    private void enviarConReintentos(Correo correo) {
+        for (int intento = 1; ; intento++) {
+            try {
+                enviador.enviar(correo.para(), correo.nombre(), correo.asunto(), correo.html());
+                return;
+            } catch (RuntimeException e) {
+                if (intento >= INTENTOS_CORREO || !esTemporal(e) || !esperar(esperaEntreIntentos.multipliedBy(intento))) {
+                    throw e;
+                }
+                log.info("Reintentando el correo \"{}\" (intento {} de {}): {}", correo.asunto(), intento + 1,
+                        INTENTOS_CORREO, e.getMessage());
+            }
+        }
+    }
+
+    /** Un 4xx (correo inválido, llave mala) no se arregla reintentando; el 429 (límite de envíos) sí. */
+    static boolean esTemporal(RuntimeException e) {
+        if (e instanceof RestClientResponseException respuesta) {
+            return respuesta.getStatusCode().is5xxServerError() || respuesta.getStatusCode().value() == 429;
+        }
+        return true; // red, tiempo agotado u otro error del enviador
+    }
+
+    /** false si el hilo se interrumpió (el backend se está apagando): entonces no se reintenta. */
+    private static boolean esperar(Duration tiempo) {
+        if (tiempo.isZero()) {
+            return true;
+        }
+        try {
+            Thread.sleep(tiempo);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** Solo para las pruebas: sin esperas entre intentos. */
+    void esperaEntreIntentos(Duration espera) {
+        this.esperaEntreIntentos = espera;
     }
 
     /** Deja el rastro del envío en registro_notificaciones (lo lee el panel de estado). Nunca lanza. */
