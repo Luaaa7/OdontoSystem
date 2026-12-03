@@ -8,10 +8,12 @@ import com.odontosystem.OdontoSystem.citas.CitaDtos.ServicioResumen;
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
 import com.odontosystem.OdontoSystem.entity.PerfilOdontologo;
+import com.odontosystem.OdontoSystem.entity.PropuestaReprogramacion;
 import com.odontosystem.OdontoSystem.entity.RolUsuario;
 import com.odontosystem.OdontoSystem.entity.Servicio;
 import com.odontosystem.OdontoSystem.entity.Usuario;
 import com.odontosystem.OdontoSystem.repository.CitaRepository;
+import com.odontosystem.OdontoSystem.repository.PropuestaReprogramacionRepository;
 import com.odontosystem.OdontoSystem.repository.UsuarioRepository;
 import com.odontosystem.OdontoSystem.usuarios.ReputacionService;
 import jakarta.persistence.EntityManager;
@@ -64,6 +66,8 @@ public class CitaService {
     private final ApplicationEventPublisher eventos;
     /** RF15: devuelve el depósito cuando la cancelación lo da derecho. */
     private final ReembolsoService reembolsos;
+    /** Para avisar al paciente si la cita nació de una propuesta del odontólogo (no gasta su reprogramación). */
+    private final PropuestaReprogramacionRepository propuestas;
 
     // ------------------------------------------------------------------
     // Reservar
@@ -313,6 +317,12 @@ public class CitaService {
                         o.getDireccionConsultorio(), o.getDistritoConsultorio()),
                 new PacienteResumen(p.getId(), p.getNombreCompleto(), p.getTelefono(), p.getCorreo()),
                 new ServicioResumen(c.getServicio().getId(), c.getServicio().getTitulo()),
-                c.getMotivoCancelacion(), c.getCreadoEn(), c.getCitaOrigenId());
+                c.getMotivoCancelacion(), c.getCreadoEn(), c.getCitaOrigenId(), cambioPorPropuesta(c));
+    }
+
+    /** Solo se consulta en las citas que nacieron de un cambio (las demás no pueden venir de una propuesta). */
+    private boolean cambioPorPropuesta(Cita c) {
+        return c.getCitaOrigenId() != null && c.getId() != null
+                && propuestas.existsByCitaNuevaIdAndEstado(c.getId(), PropuestaReprogramacion.Estado.ACEPTADA);
     }
 }

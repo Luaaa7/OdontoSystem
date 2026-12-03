@@ -2,8 +2,10 @@ package com.odontosystem.OdontoSystem.citas;
 
 import com.odontosystem.OdontoSystem.citas.CitaDtos.ReservaRequest;
 import com.odontosystem.OdontoSystem.citas.CitaDtos.Turno;
+import com.odontosystem.OdontoSystem.citas.CitaDtos.CitaResponse;
 import com.odontosystem.OdontoSystem.entity.Cita;
 import com.odontosystem.OdontoSystem.entity.EstadoCita;
+import com.odontosystem.OdontoSystem.entity.PropuestaReprogramacion;
 import com.odontosystem.OdontoSystem.entity.EstadoReputacion;
 import com.odontosystem.OdontoSystem.entity.EstadoVerificacionOdontologo;
 import com.odontosystem.OdontoSystem.entity.PerfilOdontologo;
@@ -12,6 +14,7 @@ import com.odontosystem.OdontoSystem.entity.RolUsuario;
 import com.odontosystem.OdontoSystem.entity.Servicio;
 import com.odontosystem.OdontoSystem.entity.Usuario;
 import com.odontosystem.OdontoSystem.repository.CitaRepository;
+import com.odontosystem.OdontoSystem.repository.PropuestaReprogramacionRepository;
 import com.odontosystem.OdontoSystem.repository.ReputacionPacienteRepository;
 import com.odontosystem.OdontoSystem.repository.UsuarioRepository;
 import jakarta.persistence.EntityManager;
@@ -64,6 +67,7 @@ class CitaServiceTest {
     @Mock(answer = Answers.RETURNS_DEEP_STUBS) private EntityManager entityManager;
     @Mock private org.springframework.context.ApplicationEventPublisher eventos;
     @Mock private ReembolsoService reembolsos;
+    @Mock private PropuestaReprogramacionRepository propuestas;
 
     private CitaService servicio;
     private Usuario paciente;
@@ -76,7 +80,7 @@ class CitaServiceTest {
         servicio = new CitaService(citaRepository, usuarioRepository,
                 new com.odontosystem.OdontoSystem.usuarios.ReputacionService(reputacionRepository, parametros, reloj, eventos),
                 disponibilidadService,
-                bloqueoReservas, parametros, entityManager, reloj, eventos, reembolsos);
+                bloqueoReservas, parametros, entityManager, reloj, eventos, reembolsos, propuestas);
         paciente = Usuario.builder().id(UUID.randomUUID()).nombreCompleto("Paciente").rol(RolUsuario.PACIENTE).build();
         UUID odontologoId = UUID.randomUUID();
         perfil = PerfilOdontologo.builder().usuarioId(odontologoId)
@@ -306,5 +310,25 @@ class CitaServiceTest {
         ArgumentCaptor<ReputacionPaciente> guardada = ArgumentCaptor.forClass(ReputacionPaciente.class);
         verify(reputacionRepository).save(guardada.capture());
         assertThat(guardada.getValue().getCantidadStrikes()).isEqualTo((short) 1);
+    }
+
+    @Test
+    @DisplayName("Mis citas: avisa si una cita nació de una propuesta aceptada (no gasta la reprogramación del paciente)")
+    void cambioPorPropuesta() {
+        OffsetDateTime manana = OffsetDateTime.now(Clock.fixed(Instant.parse("2026-10-20T15:00:00Z"), ZoneOffset.UTC));
+        Cita original = cita(EstadoCita.REPROGRAMADA, manana);
+        Cita porPropuesta = cita(EstadoCita.CONFIRMADA, manana.plusDays(1));
+        porPropuesta.setCitaOrigenId(original.getId());
+        Cita porElPaciente = cita(EstadoCita.CONFIRMADA, manana.plusDays(2));
+        porElPaciente.setCitaOrigenId(UUID.randomUUID());
+        when(citaRepository.delPaciente(paciente.getId())).thenReturn(List.of(original, porPropuesta, porElPaciente));
+        when(propuestas.existsByCitaNuevaIdAndEstado(porPropuesta.getId(), PropuestaReprogramacion.Estado.ACEPTADA))
+                .thenReturn(true);
+
+        List<CitaResponse> citas = servicio.misCitas(paciente.getId());
+
+        assertThat(citas).extracting(CitaResponse::cambioPorPropuesta).containsExactly(false, true, false);
+        // La original no nació de un cambio: ni se consulta
+        verify(propuestas, never()).existsByCitaNuevaIdAndEstado(original.getId(), PropuestaReprogramacion.Estado.ACEPTADA);
     }
 }

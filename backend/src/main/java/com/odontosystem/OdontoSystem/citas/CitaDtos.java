@@ -51,5 +51,8 @@ public final class CitaDtos {
                                String motivoCancelacion,
                                OffsetDateTime creadoEn,
                                /* Si nació de una reprogramación: la cita original (que quedó REPROGRAMADA). */
-                               UUID citaOrigenId) {}
+                               UUID citaOrigenId,
+                               /* true si nació de un cambio que propuso el odontólogo y el paciente aceptó: ese cambio
+                                  no gasta la reprogramación del paciente, así que todavía puede reprogramar. */
+                               boolean cambioPorPropuesta) {}
 }
